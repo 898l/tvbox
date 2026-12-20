@@ -8,11 +8,14 @@ import { KV_CURATED_LIVE_M3U, KV_CURATED_LIVE_META, KV_CURATED_LIVE_CANDIDATES, 
 import { TVBOX_UA } from './config';
 
 const LIVE_SOURCES = [
-  // Guovin 每日两次测速验效，排第一优先占每频道线路名额
+  // 移动 OTT / 国内域名线路优先（国内宽带可达性远好于境外 IP 线路）
+  'https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u',
+  'https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live_lite.m3u',
+  // Guovin 每日两次测速验效
   'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv4/result.m3u',
+  'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv6/result.m3u',
   'https://raw.githubusercontent.com/best-fan/iptv-sources/master/cn_all.m3u8',
   'https://live.zbds.top/tv/iptv4.m3u',
-  'https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live_lite.m3u',
   'https://raw.githubusercontent.com/gaotianliuyun/gao/master/list.txt',
 ];
 
@@ -128,6 +131,20 @@ async function loadLiveCandidates(storage: Storage): Promise<Channel[]> {
   }
 }
 
+/** 线路优先级：国内域名（移动 OTT/教育网/.cn）> IPv6 > https 域名 > 境外 IP */
+function lineRank(url: string): number {
+  try {
+    const u = new URL(url);
+    const host = u.hostname;
+    if (/chinamobile\.com$|\.edu\.cn$|\.cn$/.test(host)) return 0;
+    if (host.includes(':')) return 1; // IPv6
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return 3; // 裸 IP 多为境外线路
+    return u.protocol === 'https:' ? 2 : 2;
+  } catch {
+    return 4;
+  }
+}
+
 function cctvNumOf(name: string): number {
   const m = name.match(/CCTV[-\s]?(\d+)/i);
   return m ? parseInt(m[1], 10) : 999;
@@ -156,7 +173,8 @@ async function rebuildLiveM3u(
     if (tier(ha) !== tier(hb)) return tier(ha) - tier(hb);
     const sa = ha?.ok ? (ha.speedMs ?? 99999) : Number.POSITIVE_INFINITY;
     const sb = hb?.ok ? (hb.speedMs ?? 99999) : Number.POSITIVE_INFINITY;
-    return sa - sb;
+    if (sa !== sb) return sa - sb;
+    return lineRank(a.url) - lineRank(b.url);
   });
   const capped = sorted.slice(0, 800);
   const m3u = ['#EXTM3U x-tvg-url="https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/e.xml.gz"'];
@@ -359,6 +377,9 @@ export async function buildLiveOverride(
   if (!meta || !workerBaseUrl) return undefined;
   return [
     { name: '电视台直播', type: 0, url: `${workerBaseUrl.replace(/\/$/, '')}/live-tv.m3u` },
+    { name: '移动IPv6直播', type: 0, url: 'https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u' },
+    { name: 'Guovin直播', type: 0, url: 'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv6/result.m3u' },
+    { name: '移动OTT直播', type: 0, url: 'https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live_lite.m3u' },
     { name: '央视卫视备用', type: 0, url: 'https://raw.githubusercontent.com/best-fan/iptv-sources/master/cn_all.m3u8' },
     { name: '电视台备用', type: 0, url: 'https://live.zbds.top/tv/iptv4.m3u' },
   ];

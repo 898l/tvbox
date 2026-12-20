@@ -154,7 +154,9 @@ npm run deploy
 
 ### 7. 自定义域名（推荐）
 
-Workers 默认的 `*.workers.dev` 域名在部分网络环境下不可直接访问。如果你有托管在 Cloudflare 的域名：
+Workers 默认的 `*.workers.dev` 域名在部分网络环境下不可直接访问，**基本都需要一个自己的域名**。没有域名的话可以先去 [DigitalPlat](https://dashboard.digitalplat.org/signup?ref=ehx1NIePKn)（邀请链接）注册一个免费域名，再托管到 Cloudflare。
+
+如果你有托管在 Cloudflare 的域名：
 
 1. 在 Cloudflare DNS 添加记录：`AAAA tvbox 100::` （已代理）
 2. 取消 `wrangler.toml` 中 `routes` 的注释，填入你的域名和 Zone ID
@@ -219,7 +221,7 @@ http://你的地址:5678/
 
 ## 可选：测速功能（cloud.me）
 
-注册 [cloud.me](https://www.cloud.me)，在会员中心创建 API Key（需要 test 权限）。免费额度约 1000 点/5 小时、6000 点/7 天，消耗按 目标数 × 节点数 计。
+注册 [cloud.me](https://www.cloud.me/?ref=j3p2uvvr)（邀请链接），在会员中心创建 API Key（需要 test 权限）。免费额度约 1000 点/5 小时、6000 点/7 天，消耗按 目标数 × 节点数 计。
 
 **Docker / 本地**：在 `.env` 中设置：
 ```

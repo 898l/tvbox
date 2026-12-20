@@ -1,11 +1,11 @@
 // cloud.me 北京节点测速 -> 回写 TVBox 稳定版排序
-// 环境变量: CLOUDME_API_KEY, TVBOX_ADMIN_TOKEN, TVBOX_BASE_URL
+// 环境变量: CLOUD_ME_API_KEY, TVBOX_ADMIN_TOKEN, TVBOX_BASE_URL
 const API = 'https://www.cloud.me/api/v1';
 const BASE = (process.env.TVBOX_BASE_URL || '').replace(/\/$/, '');
-const KEY = process.env.CLOUDME_API_KEY;
+const KEY = process.env.CLOUD_ME_API_KEY;
 const ADMIN = process.env.TVBOX_ADMIN_TOKEN;
 if (!BASE || !KEY || !ADMIN) {
-  console.error('Missing CLOUDME_API_KEY / TVBOX_ADMIN_TOKEN / TVBOX_BASE_URL');
+  console.error('Missing CLOUD_ME_API_KEY / TVBOX_ADMIN_TOKEN / TVBOX_BASE_URL');
   process.exit(1);
 }
 

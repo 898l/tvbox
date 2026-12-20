@@ -84,6 +84,7 @@ async function buildConfig(port: number): Promise<AppConfig> {
     stableEnabled: process.env.STABLE_ENABLED === undefined ? undefined : process.env.STABLE_ENABLED !== 'false',
     stableMaxSites: parseInt(process.env.STABLE_MAX_SITES || '') || undefined,
     stableProbeBudget: parseInt(process.env.STABLE_PROBE_BUDGET || '') || undefined,
+    cloudMeApiKey: process.env.CLOUD_ME_API_KEY || undefined,
   };
 }
 

@@ -170,7 +170,7 @@ export interface AppConfig {
   stableEnabled?: boolean;
   stableMaxSites?: number;
   stableProbeBudget?: number; // 单次聚合允许的探测子请求上限（CF 免费版需克制）
-  cloudmeApiKey?: string; // cloud.me 国内节点测速 API Key（Secret 注入，不写代码）
+  cloudMeApiKey?: string; // cloud.me 国内节点测速 API Key（Secret 注入，不写代码）
 }
 
 // 边缘函数代理配置

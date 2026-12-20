@@ -20,7 +20,7 @@ interface CfEnv {
   STABLE_ENABLED?: string;
   STABLE_MAX_SITES?: string;
   STABLE_PROBE_BUDGET?: string;
-  CLOUDME_API_KEY?: string;
+  CLOUD_ME_API_KEY?: string;
 }
 
 function buildConfig(env: CfEnv): AppConfig {
@@ -34,7 +34,7 @@ function buildConfig(env: CfEnv): AppConfig {
     stableEnabled: env.STABLE_ENABLED === undefined ? undefined : env.STABLE_ENABLED !== 'false',
     stableMaxSites: parseInt(env.STABLE_MAX_SITES || '') || undefined,
     stableProbeBudget: parseInt(env.STABLE_PROBE_BUDGET || '') || undefined,
-    cloudmeApiKey: env.CLOUDME_API_KEY || undefined,
+    cloudMeApiKey: env.CLOUD_ME_API_KEY || undefined,
   };
 }
 
@@ -78,11 +78,11 @@ export default {
     }
 
     // cloud.me 国内节点测速：先收集上一轮结果，到期再发起新一轮（每 12 小时）
-    if (config.cloudmeApiKey && await collectCloudmeSpeed(storage, config)) {
+    if (config.cloudMeApiKey && await collectCloudmeSpeed(storage, config)) {
       console.log('[scheduled] Collected cloud.me speeds');
       return;
     }
-    if (config.cloudmeApiKey && await cloudmeDue(storage)) {
+    if (config.cloudMeApiKey && await cloudmeDue(storage)) {
       console.log('[scheduled] Starting cloud.me speed test');
       ctx.waitUntil(startCloudmeSpeed(storage, config).then(() => undefined));
       return;

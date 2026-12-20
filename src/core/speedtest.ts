@@ -1,4 +1,4 @@
-// 本地 HTTP 测速（替代 zbape 第三方 API）
+// 测速：配置 CLOUD_ME_API_KEY 时用 cloud.me 国内节点批量测速；未配置时本地 HTTP 直连测速
 
 import { TVBOX_UA } from './config';
 import type { TVBoxSite } from './types';
@@ -50,7 +50,15 @@ export async function httpSpeedTest(url: string, timeoutMs: number): Promise<num
 export async function batchSiteSpeedTest(
   sites: TVBoxSite[],
   timeoutMs: number,
+  cloudMeApiKey?: string,
 ): Promise<Map<string, number | null>> {
+  if (cloudMeApiKey) {
+    try {
+      return await cloudMeBatchSpeedTest(sites, cloudMeApiKey);
+    } catch (err) {
+      console.warn('[speedtest] cloud.me failed, falling back to local HTTP:', err);
+    }
+  }
   const tasks: Array<{ key: string; url: string }> = [];
 
   for (const site of sites) {
@@ -169,4 +177,88 @@ function getTestableUrl(site: TVBoxSite): string | null {
   }
 
   return null;
+}
+
+// ─── cloud.me 批量测速 ───────────────────────────────────────────────
+// API: POST /api/v1/tests {kind:'http', mode:'batch', targets, selection}
+// 每批最多 20 个目标；额度按 目标数 × 节点数 计（免费档约 1000 点/5h、6000 点/7d）。
+
+const CLOUD_ME_API = 'https://www.cloud.me/api/v1';
+const CLOUD_ME_BATCH = 20;
+const CLOUD_ME_NODES = 3;
+
+async function cloudMeFetch(apiKey: string, path: string, body?: unknown): Promise<any> {
+  const resp = await fetch(CLOUD_ME_API + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(`cloud.me ${path} -> ${resp.status}: ${JSON.stringify(data).slice(0, 200)}`);
+  return data;
+}
+
+function cloudMeExtractMs(result: any): number | null {
+  const t = result?.timing || {};
+  for (const v of [t.ttfb_ms, result?.ttfb_ms, t.total_ms, result?.total_ms]) {
+    if (typeof v === 'number' && v > 0) return v;
+  }
+  return null;
+}
+
+export async function cloudMeBatchSpeedTest(
+  sites: TVBoxSite[],
+  apiKey: string,
+): Promise<Map<string, number | null>> {
+  const urlToKeys = new Map<string, string[]>();
+  for (const site of sites) {
+    const url = getTestableUrl(site);
+    if (url && url.startsWith('https://')) {
+      urlToKeys.set(url, [...(urlToKeys.get(url) || []), site.key]);
+    }
+  }
+  const targets = [...urlToKeys.keys()];
+  const speedMap = new Map<string, number | null>();
+  for (const keys of urlToKeys.values()) for (const k of keys) speedMap.set(k, null);
+  if (targets.length === 0) return speedMap;
+
+  console.log(`[speedtest] cloud.me testing ${targets.length} unique URLs (${CLOUD_ME_NODES} CN nodes)...`);
+  const byTarget = new Map<string, number[]>();
+  for (let i = 0; i < targets.length; i += CLOUD_ME_BATCH) {
+    const chunk = targets.slice(i, i + CLOUD_ME_BATCH);
+    const created = await cloudMeFetch(apiKey, '/tests', {
+      kind: 'http',
+      mode: 'batch',
+      targets: chunk,
+      selection: { regions: ['cn'], count: CLOUD_ME_NODES },
+    });
+    const testId = created.id || created.summary?.id;
+    if (!testId) throw new Error('cloud.me: no test id');
+    let detail: any = null;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      await new Promise((r) => setTimeout(r, 10000));
+      detail = await cloudMeFetch(apiKey, `/tests/${testId}?limit=1000`);
+      if (detail.summary?.finished_at || detail.summary?.status === 'finished') break;
+    }
+    for (const r of detail?.results || []) {
+      if (r.status !== 'ok' || !r.target) continue;
+      const ms = cloudMeExtractMs(r.result || {});
+      if (ms === null) continue;
+      const u = new URL(r.target);
+      const k = `${u.protocol}//${u.host}${u.pathname}`;
+      byTarget.set(k, [...(byTarget.get(k) || []), ms]);
+    }
+  }
+
+  for (const [url, keys] of urlToKeys) {
+    const u = new URL(url);
+    const samples = byTarget.get(`${u.protocol}//${u.host}${u.pathname}`);
+    if (!samples?.length) continue;
+    const sorted = [...samples].sort((a, b) => a - b);
+    const median = Math.round(sorted[Math.floor(sorted.length / 2)]);
+    for (const k of keys) speedMap.set(k, median);
+  }
+  const passed = [...speedMap.values()].filter((v) => v !== null).length;
+  console.log(`[speedtest] cloud.me ${passed}/${speedMap.size} sites reachable`);
+  return speedMap;
 }

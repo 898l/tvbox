@@ -59,7 +59,7 @@ export async function startCloudmeSpeed(
   storage: Storage,
   config: AppConfig,
 ): Promise<{ started: boolean; targets?: number; reason?: string }> {
-  if (!config.cloudmeApiKey) return { started: false, reason: 'no_api_key' };
+  if (!config.cloudMeApiKey) return { started: false, reason: 'no_api_key' };
   const existing = await storage.get(KV_CLOUDME_PENDING);
   if (existing) return { started: false, reason: 'pending' };
 
@@ -78,7 +78,7 @@ export async function startCloudmeSpeed(
   const targets = [...urlToKeys.keys()].slice(0, 60);
   if (targets.length === 0) return { started: false, reason: 'no_targets' };
 
-  const resp = await apiFetch(config.cloudmeApiKey, '/tests', {
+  const resp = await apiFetch(config.cloudMeApiKey, '/tests', {
     method: 'POST',
     body: JSON.stringify({
       kind: 'http',
@@ -122,7 +122,7 @@ export async function collectCloudmeSpeed(
   storage: Storage,
   config: AppConfig,
 ): Promise<boolean> {
-  if (!config.cloudmeApiKey) return false;
+  if (!config.cloudMeApiKey) return false;
   const raw = await storage.get(KV_CLOUDME_PENDING);
   if (!raw) return false;
   let pending: CloudmePending;
@@ -139,7 +139,7 @@ export async function collectCloudmeSpeed(
   }
 
   const resp = await apiFetch(
-    config.cloudmeApiKey,
+    config.cloudMeApiKey,
     `/tests/${encodeURIComponent(pending.testId)}?limit=1000`,
   );
   if (!resp.ok) return false;

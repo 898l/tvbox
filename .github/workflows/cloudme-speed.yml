@@ -18,7 +18,7 @@ jobs:
           node-version: 20
       - name: Run cloud.me speed test and write back ordering
         env:
-          CLOUDME_API_KEY: ${{ secrets.CLOUDME_API_KEY }}
+          CLOUD_ME_API_KEY: ${{ secrets.CLOUD_ME_API_KEY }}
           TVBOX_ADMIN_TOKEN: ${{ secrets.TVBOX_ADMIN_TOKEN }}
           TVBOX_BASE_URL: ${{ secrets.TVBOX_BASE_URL }}
         run: node scripts/cloudme-speed.mjs

@@ -335,7 +335,7 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
 
   if (merged.sites && merged.sites.length > 0 && speedTestEnabled && !isCf) {
     console.log('[aggregation] Step 6: Site speed test + unreachable filtering (Node)...');
-    siteSpeedMap = await batchSiteSpeedTest(merged.sites, config.siteTimeoutMs);
+    siteSpeedMap = await batchSiteSpeedTest(merged.sites, config.siteTimeoutMs, config.cloudMeApiKey);
 
     if (siteSpeedMap.size > 0) {
       const { sites: filteredSites } = filterUnreachableSites(merged.sites, siteSpeedMap);

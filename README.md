@@ -209,21 +209,25 @@ http://你的地址:5678/
 
 ---
 
-## 可选：测速功能
+## 可选：测速功能（cloud.me）
 
-注册 [zbape.com](https://www.zbape.com) 获取免费 API Key。
+注册 [cloud.me](https://www.cloud.me)，在会员中心创建 API Key（需要 test 权限）。免费额度约 1000 点/5 小时、6000 点/7 天，消耗按 目标数 × 节点数 计。
 
 **Docker / 本地**：在 `.env` 中设置：
 ```
-ZBAPE_API_KEY=your-api-key
+CLOUD_ME_API_KEY=your-api-key
 ```
 
 **Cloudflare Worker**：
 ```bash
-echo "your-api-key" | npx wrangler secret put ZBAPE_API_KEY
+echo "your-api-key" | npx wrangler secret put CLOUD_ME_API_KEY
 ```
 
-开启后，每次聚合会自动测速并过滤高延迟源。
+开启后：
+- Docker/本地：每次聚合用 cloud.me 国内节点（3 个）批量测速，过滤不可达站点并在站名后标注延迟；
+- Cloudflare：Worker 每 12 小时用 cloud.me 国内节点测速稳定版站点，按速度重排（直连 > DRPY > CSP，层内快者在前）。
+
+未配置 Key 时自动回退到本地 HTTP 直连测速，不影响使用。
 
 ---
 
@@ -236,7 +240,7 @@ echo "your-api-key" | npx wrangler secret put ZBAPE_API_KEY
 │   │   ├── parser.ts      # 配置规范化
 │   │   ├── merger.ts      # 站点级合并引擎
 │   │   ├── dedup.ts       # 去重逻辑
-│   │   ├── speedtest.ts   # zbape.com 测速 API
+│   │   ├── speedtest.ts   # cloud.me 测速 API
 │   │   ├── admin.ts       # 管理后台页面
 │   │   ├── dashboard.ts   # 监控仪表盘页面
 │   │   ├── types.ts       # TypeScript 类型
@@ -267,7 +271,7 @@ echo "your-api-key" | npx wrangler secret put ZBAPE_API_KEY
 | `ADMIN_TOKEN` | 管理后台密码（必填） | - |
 | `PORT` | 服务端口（Docker/本地） | `5678` |
 | `CRON_SCHEDULE` | 定时聚合 Cron（UTC） | `0 5 * * *` |
-| `ZBAPE_API_KEY` | zbape.com 测速 API 密钥 | - |
+| `CLOUD_ME_API_KEY` | cloud.me 测速 API 密钥（可选） | - |
 | `REFRESH_TOKEN` | 刷新接口独立 Token | - |
 | `SPEED_TIMEOUT_MS` | 源延迟阈值 | `5000` |
 | `FETCH_TIMEOUT_MS` | fetch 配置超时 | `5000` |

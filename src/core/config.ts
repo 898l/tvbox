@@ -100,3 +100,17 @@ export const CHANNEL_PROBE_CONCURRENCY = 50;
 export const CHANNEL_PROBE_TIMEOUT_MS = 5000;
 // 缓存过期（7 天）
 export const CHANNEL_SPEED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+// 默认自带源（开箱即用）：首次聚合且未配置任何源时自动写入，可在管理后台增删。
+// 仅为社区公开源的推荐汇总，非付费宣传；源的可用性以其维护方为准。
+export const KV_DEFAULT_SOURCES_SEEDED = 'default_sources_seeded';
+export const DEFAULT_SOURCES = [
+  { name: '王二小', url: 'https://d.kstore.dev/download/9280/wex.json' },
+  { name: '老刘备', url: 'https://raw.liucn.cc/box/m.json' },
+  { name: '刺桐娱乐', url: 'https://www.cttv.vip/ys/json/ctys.json' },
+  { name: 'jsm', url: 'https://raw.githubusercontent.com/qist/tvbox/master/jsm.json' },
+  { name: '极简单仓', url: 'https://jihulab.com/tvbox4431737/tvbox/-/raw/main/tv.json' },
+  { name: '小鱼摸鱼', url: 'https://6800.kstore.vip/fish.json' },
+  { name: '潇洒', url: 'https://qist.wyfc.qzz.io/xiaosa/api.json' },
+  { name: '饭太硬', url: 'http://fty.888484.xyz/tv' },
+];

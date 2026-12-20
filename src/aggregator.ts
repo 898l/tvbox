@@ -9,7 +9,7 @@ import { macCMSToTVBoxSites, processMacCMSForLocal } from './core/maccms';
 import { rewriteJarUrls } from './core/jar-proxy';
 import { mergeLivesToNative, type LiveSourceInput } from './core/live-merger';
 import { loadSpeedMap as loadChannelSpeedMap } from './core/channel-probe';
-import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_STABLE, KV_MERGED_CONFIG_FULL, KV_SOURCE_URLS, KV_LAST_UPDATE, KV_MANUAL_SOURCES, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_CHANNEL_MERGED_TREE, KV_AGG_LOGS, AGG_LOGS_MAX, KV_SITE_SNAPSHOT, KV_DEDUP_CONFIG, KV_STABLE_PROFILE_REPORT } from './core/config';
+import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_STABLE, KV_MERGED_CONFIG_FULL, KV_SOURCE_URLS, KV_LAST_UPDATE, KV_MANUAL_SOURCES, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_CHANNEL_MERGED_TREE, KV_AGG_LOGS, AGG_LOGS_MAX, KV_SITE_SNAPSHOT, KV_DEDUP_CONFIG, KV_STABLE_PROFILE_REPORT, KV_DEFAULT_SOURCES_SEEDED, DEFAULT_SOURCES } from './core/config';
 import { loadStableProfile, buildStableConfig, selectStableCandidates, type StableSiteMeta, type HealthEntry } from './core/stable-profile';
 import { probeStablePool } from './core/stable-probe';
 import { saveStableProbePending, loadHealthHistory, saveStableSiteMeta, publishStable, sortCandidatesForProbe } from './core/stable-job';
@@ -126,7 +126,15 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
   // Step 1: 读取手动配置的源（含自动抓取合并后的）
   console.log('[aggregation] Step 1: Loading sources...');
   const raw = await storage.get(KV_MANUAL_SOURCES);
-  const sources: SourceEntry[] = raw ? JSON.parse(raw) : [];
+  let sources: SourceEntry[] = raw ? JSON.parse(raw) : [];
+
+  // 开箱即用：从未配置过源时写入默认自带源（只种一次，删光也不会重新种）
+  if (sources.length === 0 && !(await storage.get(KV_DEFAULT_SOURCES_SEEDED))) {
+    sources = [...DEFAULT_SOURCES];
+    await storage.put(KV_MANUAL_SOURCES, JSON.stringify(sources));
+    await storage.put(KV_DEFAULT_SOURCES_SEEDED, '1');
+    console.log(`[aggregation] Seeded ${sources.length} default sources`);
+  }
 
   // 检查是否有 MacCMS 源（即使没有 config 源也可以继续）
   const macCMSRaw = await storage.get(KV_MACCMS_SOURCES);

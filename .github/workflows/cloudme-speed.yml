@@ -1,0 +1,24 @@
+name: cloud.me Speed Test
+
+on:
+  schedule:
+    - cron: '0 */12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run cloud.me speed test and write back ordering
+        env:
+          CLOUDME_API_KEY: ${{ secrets.CLOUDME_API_KEY }}
+          TVBOX_ADMIN_TOKEN: ${{ secrets.TVBOX_ADMIN_TOKEN }}
+          TVBOX_BASE_URL: ${{ secrets.TVBOX_BASE_URL }}
+        run: node scripts/cloudme-speed.mjs

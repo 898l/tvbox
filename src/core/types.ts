@@ -176,7 +176,7 @@ export interface AppConfig {
 // 边缘函数代理配置
 export interface EdgeProxyConfig {
   cf?: string;      // CF Worker URL，如 "https://your-worker.example.com"
-  vercel?: string;  // Vercel 代理 URL，如 "https://fetch.riowang.win"
+  vercel?: string;  // Vercel 代理 URL，如 "https://your-proxy.example.com"
 }
 
 // 网盘平台

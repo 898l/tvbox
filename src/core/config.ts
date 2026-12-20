@@ -6,7 +6,8 @@ export const DEFAULT_SITE_TIMEOUT_MS = 3000;  // 站点 API 超时
 export const DEFAULT_FETCH_TIMEOUT_MS = 5000; // fetch 配置 JSON 超时
 
 // KV keys
-export const KV_MERGED_CONFIG = 'merged_config';
+export const KV_MERGED_CONFIG = 'merged_config'; // 全量配置（全部子站点）
+export const KV_MERGED_CONFIG_STABLE = 'merged_config_stable'; // 稳定版配置（约 50 站，默认输出）
 export const KV_MERGED_CONFIG_FULL = 'merged_config_full'; // 黑名单过滤前的完整配置（供配置编辑器使用）
 export const KV_SOURCE_URLS = 'source_urls';
 export const KV_LAST_UPDATE = 'last_update';
@@ -76,6 +77,16 @@ export const KV_GROUP_ORDER = 'group_order';
 
 // 高级去重配置
 export const KV_DEDUP_CONFIG = 'dedup_config';
+
+// 稳定版筛选配置与报告
+export const KV_STABLE_PROFILE = 'stable_profile';
+export const KV_STABLE_PROFILE_REPORT = 'stable_profile_report';
+export const KV_STABLE_PROBE_PENDING = 'stable_probe_pending'; // 待执行的稳定版探测任务（独立调用执行）
+export const KV_STABLE_HEALTH_HISTORY = 'stable_health_history'; // 站点历史健康记录（连续失败剔除）
+export const KV_CURATED_LIVE_M3U = 'curated_live_m3u'; // 电视台专用直播列表（过滤直播平台）
+export const KV_CURATED_LIVE_META = 'curated_live_meta';
+export const KV_STABLE_SITE_META = 'stable_site_meta'; // 站点来源元数据（探测轮换重建用）
+export const KV_STABLE_BACKUP = 'stable_backup'; // 上一版稳定配置+报告（回滚用）
 
 // 频道测速 cron：每 12 小时
 export const CHANNEL_PROBE_CRON = '0 */12 * * *';

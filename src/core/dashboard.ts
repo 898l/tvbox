@@ -134,6 +134,11 @@ ${sharedStyles}
 /* Refresh button - removed */
 }
 
+.stable-bar{height:8px;background:var(--border);border-radius:4px;overflow:hidden;margin:12px 0}
+.stable-bar-fill{height:100%;background:linear-gradient(90deg,var(--green-dim),var(--green));border-radius:4px;transition:width .6s}
+.stable-meta{display:flex;flex-wrap:wrap;gap:8px 18px;font-family:var(--mono);font-size:.8rem;color:var(--text-dim)}
+.stable-meta b{color:var(--text-bright);font-weight:600}
+
 /* Source Health Section */
 .health-section{
   background:var(--surface);
@@ -383,6 +388,17 @@ ${sharedStyles}
     </div>
   </div>
 
+  <div class="health-section" id="stableSection" style="display:none">
+    <div class="health-summary">
+      <div class="health-label" data-i18n="stableTitle">Stable Profile</div>
+      <div class="health-counts">
+        <span class="health-count ok"><span id="stableCount">-</span></span>
+      </div>
+    </div>
+    <div class="stable-bar"><div class="stable-bar-fill" id="stableBarFill" style="width:0%"></div></div>
+    <div class="stable-meta" id="stableMeta"></div>
+  </div>
+
   <div class="health-section">
     <div class="health-summary">
       <div class="health-label" data-i18n="sourceHealth">Source Health</div>
@@ -449,6 +465,20 @@ ${sharedStyles}
       <button class="copy-btn" id="copyBtn" onclick="copyUrl('configUrl')" data-i18n="copy">Copy</button>
     </div>
     <div style="margin-top:12px">
+      <div class="config-label" data-i18n="fullConfigUrlLabel">Full Config URL</div>
+      <div class="config-url-row">
+        <div class="config-url" id="fullConfigUrl"></div>
+        <button class="copy-btn" id="copyFullBtn" onclick="copyUrl('fullConfigUrl')" data-i18n="copy">Copy</button>
+      </div>
+    </div>
+    <div style="margin-top:12px">
+      <div class="config-label" data-i18n="liveTvUrlLabel">TV Channels Live (m3u)</div>
+      <div class="config-url-row">
+        <div class="config-url" id="liveTvUrl"></div>
+        <button class="copy-btn" id="copyLiveTvBtn" onclick="copyUrl('liveTvUrl')" data-i18n="copy">Copy</button>
+      </div>
+    </div>
+    <div style="margin-top:12px">
       <div class="config-label" data-i18n="liveConfigUrlLabel">Live-Only Config URL</div>
       <div class="config-url-row">
         <div class="config-url" id="liveConfigUrl"></div>
@@ -469,7 +499,7 @@ const translations = {
   en: {
     headerLabel:'System Monitor', connecting:'Connecting...', sites:'Sites', lives:'Lives',
     parses:'Parses', sources:'Sources', lastAggregation:'Last Aggregation',
-    configUrlLabel:'TVBox Config URL', liveConfigUrlLabel:'Live-Only Config URL',
+    configUrlLabel:'TVBox Config URL (Stable ~50)', fullConfigUrlLabel:'Full Config URL', liveConfigUrlLabel:'Live-Only Config URL', liveTvUrlLabel:'TV Channels Live (m3u)', stableTitle:'Stable Profile', stableDirect:'Direct', stableDrpy:'DRPY', stableCsp:'CSP', stableHealth:'Health tracked', stableCats:'Categories confirmed', stableLiveTv:'TV channels', stableRejected:'Filtered out',
     copy:'Copy', copied:'Copied!', copyFailed:'Failed', neverRefresh:'Never',
     fetchError:'Failed to fetch status', noData:'No data',
     sourceHealth:'Source Health', healthDetails:'Details', healthName:'Name',
@@ -479,13 +509,13 @@ const translations = {
     sqName:'Name', sqSource:'Source', sqReason:'Reason',
     sqPinned:'pinned', sqHttp:'http', sqMainJar:'main jar', sqIndepJar:'indep jar',
     warnDockerNoBaseUrl:'Docker environment detected without BASE_URL configured. JAR proxy addresses may be unreachable from TVBox clients.<br>Set <b>BASE_URL=http://HOST_IP:PORT</b> in docker-compose.yml',
-    footer:'TVBox Source Aggregator &middot; Cron 05:00 UTC Daily',
+    footer:'TVBox Source Aggregator &middot; Hourly aggregation &middot; Probe rotation every 10 min',
     navAdmin:'Admin', navConfigEditor:'Config Editor',
   },
   zh: {
     headerLabel:'系统监控', connecting:'连接中...', sites:'站点', lives:'直播',
     parses:'解析', sources:'源', lastAggregation:'上次聚合',
-    configUrlLabel:'TVBox 配置地址', liveConfigUrlLabel:'直播配置地址',
+    configUrlLabel:'TVBox 配置地址（稳定版约50站）', fullConfigUrlLabel:'全量版配置地址', liveConfigUrlLabel:'直播配置地址', liveTvUrlLabel:'电视台直播列表 (m3u)', stableTitle:'稳定版进度', stableDirect:'直连', stableDrpy:'DRPY', stableCsp:'CSP', stableHealth:'健康跟踪', stableCats:'已确认分类', stableLiveTv:'电视台频道', stableRejected:'已过滤',
     copy:'复制', copied:'已复制!', copyFailed:'失败', neverRefresh:'从未更新',
     fetchError:'获取状态失败', noData:'无数据',
     sourceHealth:'源健康状态', healthDetails:'详情', healthName:'名称',
@@ -495,7 +525,7 @@ const translations = {
     sqName:'名称', sqSource:'来源', sqReason:'原因',
     sqPinned:'置顶', sqHttp:'HTTP', sqMainJar:'主 JAR', sqIndepJar:'独立 JAR',
     warnDockerNoBaseUrl:'检测到 Docker 环境但未配置 BASE_URL，JAR 代理地址可能不可达。<br>请在 docker-compose.yml 中设置 <b>BASE_URL=http://宿主机IP:端口</b>',
-    footer:'TVBox 源聚合器 &middot; 每日 UTC 05:00 定时任务',
+    footer:'TVBox 源聚合器 &middot; 每小时聚合 &middot; 每10分钟探测轮换',
     navAdmin:'管理', navConfigEditor:'配置编辑',
   }
 };
@@ -511,17 +541,38 @@ function doToggleLang() {
 
 const configUrl = location.origin + '/';
 $('configUrl').textContent = configUrl;
+$('fullConfigUrl').textContent = location.origin + '/full';
 $('liveConfigUrl').textContent = location.origin + '/live-config';
+$('liveTvUrl').textContent = location.origin + '/live-tv.m3u';
 
 async function loadStatus() {
   try {
     const res = await fetch('/status-data');
     const d = await res.json();
 
-    $('statSites').textContent = d.sites ?? '—';
-    $('statLives').textContent = d.lives ?? '—';
-    $('statParses').textContent = d.parses ?? '—';
+    $('statSites').textContent = d.stableSites ? (d.stableSites + ' / ' + (d.sites ?? '—')) : (d.sites ?? '—');
+    $('statLives').textContent = d.stableLives ? (d.stableLives + ' / ' + (d.lives ?? '—')) : (d.lives ?? '—');
+    $('statParses').textContent = d.stableParses ? (d.stableParses + ' / ' + (d.parses ?? '—')) : (d.parses ?? '—');
     $('statSources').textContent = d.sourceCount ?? '—';
+
+    if (d.stableEnabled && d.stableReport) {
+      $('stableSection').style.display = '';
+      const target = d.stableTargetSites || 50;
+      $('stableCount').textContent = (d.stableSites ?? 0) + ' / ' + target;
+      $('stableBarFill').style.width = Math.min(100, Math.round((d.stableSites || 0) / target * 100)) + '%';
+      const bc = d.stableReport.byCategory || {};
+      const rejected = Object.values(d.stableReport.rejected || {}).reduce((a, b) => a + b, 0);
+      const meta = [
+        t('stableDirect') + ' <b>' + (bc.direct ?? 0) + '</b>',
+        t('stableDrpy') + ' <b>' + (bc.drpy ?? 0) + '</b>',
+        t('stableCsp') + ' <b>' + (bc.csp ?? 0) + '</b>',
+        t('stableHealth') + ' <b>' + (d.healthTracked ?? 0) + '</b>',
+        t('stableCats') + ' <b>' + (d.healthWithCategories ?? 0) + '</b>',
+        t('stableRejected') + ' <b>' + rejected + '</b>',
+      ];
+      if (d.liveTv) meta.push(t('stableLiveTv') + ' <b>' + d.liveTv.channels + '</b> (' + d.liveTv.entries + ')');
+      $('stableMeta').innerHTML = meta.map(m => '<span>' + m + '</span>').join('');
+    }
 
     const dot = $('statusDot');
     const txt = $('statusText');

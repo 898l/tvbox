@@ -155,11 +155,18 @@ export function deduplicateSimilarNames(
     parent[find(x)] = find(y);
   }
 
+  // 预计算规范化名称，避免 O(n^2) 比较中重复跑正则（CF CPU 配额有限）
+  const normalized = sites.map((s) => normalizeName(s.name || s.key));
   for (let i = 0; i < sites.length; i++) {
+    const na = normalized[i];
+    if (!na) continue;
     for (let j = i + 1; j < sites.length; j++) {
-      const na = sites[i].name || sites[i].key;
-      const nb = sites[j].name || sites[j].key;
-      if (nameSimilarity(na, nb) >= threshold) {
+      const nb = normalized[j];
+      if (!nb) continue;
+      // 长度比快速淘汰：相似度不可能超过 min/max
+      const ratio = Math.min(na.length, nb.length) / Math.max(na.length, nb.length);
+      if (ratio < threshold) continue;
+      if (normalizedSimilarity(na, nb) >= threshold) {
         union(i, j);
       }
     }
@@ -182,11 +189,11 @@ export function deduplicateSimilarNames(
     }
 
     let bestIdx = indices[0];
-    let bestSpeed = speedMap.get(sites[bestIdx].api) ?? Infinity;
+    let bestSpeed = speedMap.get(sites[bestIdx].key) ?? Infinity;
 
     for (let k = 1; k < indices.length; k++) {
       const idx = indices[k];
-      const speed = speedMap.get(sites[idx].api) ?? Infinity;
+      const speed = speedMap.get(sites[idx].key) ?? Infinity;
       if (speed < bestSpeed) {
         bestSpeed = speed;
         bestIdx = idx;
@@ -197,7 +204,7 @@ export function deduplicateSimilarNames(
     dedupCount += indices.length - 1;
 
     if (indices.length > 1) {
-      const names = indices.map(i => `${sites[i].name || sites[i].key}(${speedMap.get(sites[i].api) ?? '?'}ms)`);
+      const names = indices.map(i => `${sites[i].name || sites[i].key}(${speedMap.get(sites[i].key) ?? '?'}ms)`);
       console.log(`[dedup-similar] Group: ${names.join(' | ')} → kept: ${sites[bestIdx].name || sites[bestIdx].key}`);
     }
   }
@@ -210,16 +217,13 @@ export function deduplicateSimilarNames(
   return sites.filter(s => keptKeys.has(s.key));
 }
 
-function nameSimilarity(a: string, b: string): number {
-  if (a === b) return 1;
-  if (!a || !b) return 0;
-  const normalize = (s: string) =>
-    s.toLowerCase()
-      .replace(/[【】\[\]()（）《》「」『』<>\s\-_·•,.，。]/g, '')
-      .replace(/\d+/g, '');
+function normalizeName(s: string): string {
+  return s.toLowerCase()
+    .replace(/[【】\[\]()（）《》「」『』<>\s\-_·•,.，。]/g, '')
+    .replace(/\d+/g, '');
+}
 
-  const na = normalize(a);
-  const nb = normalize(b);
+function normalizedSimilarity(na: string, nb: string): number {
   if (na === nb) return 1;
   if (!na || !nb) return 0;
 

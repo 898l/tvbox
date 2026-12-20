@@ -23,10 +23,13 @@ export async function httpSpeedTest(url: string, timeoutMs: number): Promise<num
     });
     const speedMs = Date.now() - start;
 
-    if (!resp.ok) return null;
+    if (!resp.ok) {
+      try { await resp.body?.cancel(); } catch { /* ignore */ }
+      return null;
+    }
 
-    // 消费 body 避免连接泄漏
-    await resp.text();
+    // 只测 TTFB，不下载完整 body（JS 库/列表文件可能很大）
+    try { await resp.body?.cancel(); } catch { /* ignore */ }
     return speedMs;
   } catch {
     return null;
@@ -59,21 +62,28 @@ export async function batchSiteSpeedTest(
 
   if (tasks.length === 0) return new Map();
 
-  console.log(`[speedtest] Testing ${tasks.length} sites concurrently...`);
+  // 唯一 URL 去重：多个站点共享同一 JS 库时只测一次，结果回填
+  const urlToKeys = new Map<string, string[]>();
+  for (const { key, url } of tasks) {
+    const keys = urlToKeys.get(url);
+    if (keys) keys.push(key);
+    else urlToKeys.set(url, [key]);
+  }
+  const uniqueTasks = [...urlToKeys.entries()].map(([url, keys]) => ({ url, keys }));
 
-  const results = await Promise.allSettled(
-    tasks.map(async ({ key, url }) => {
-      const speedMs = await httpSpeedTest(url, timeoutMs);
-      return { key, speedMs };
-    }),
-  );
+  console.log(`[speedtest] Testing ${tasks.length} sites (${uniqueTasks.length} unique URLs)...`);
 
   const speedMap = new Map<string, number | null>();
-  for (const result of results) {
-    if (result.status === 'fulfilled') {
-      speedMap.set(result.value.key, result.value.speedMs);
+  const concurrency = 20;
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(concurrency, uniqueTasks.length) }, async () => {
+    while (cursor < uniqueTasks.length) {
+      const { url, keys } = uniqueTasks[cursor++];
+      const speedMs = await httpSpeedTest(url, timeoutMs);
+      for (const key of keys) speedMap.set(key, speedMs);
     }
-  }
+  });
+  await Promise.all(workers);
 
   const passed = [...speedMap.values()].filter((v) => v !== null).length;
   console.log(`[speedtest] ${passed}/${speedMap.size} sites reachable`);

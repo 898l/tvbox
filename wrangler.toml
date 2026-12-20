@@ -1,7 +1,11 @@
-name = "tvbox-source-aggregator"
+name = "tvbox"
 main = "src/cf-entry.ts"
 compatibility_date = "2024-12-30"
 compatibility_flags = ["nodejs_compat"]
+workers_dev = false  # 与线上现状一致：只用自定义域名，不开 workers.dev
+routes = [
+  { pattern = "tvp.qzz.io", custom_domain = true }
+]
 
 # 自定义域名（可选，推荐配置）
 # 取消注释并替换为你自己的域名和 Zone ID
@@ -10,7 +14,7 @@ compatibility_flags = ["nodejs_compat"]
 # ]
 
 [triggers]
-crons = ["0 * * * *"]  # 每小时触发，实际执行频率由 Admin 设置的聚合间隔控制
+crons = ["0 * * * *", "*/10 * * * *"]  # 每小时聚合（实际间隔由 Admin 设置控制）；每10分钟检查稳定版探测任务
 
 [[kv_namespaces]]
 binding = "KV"
@@ -21,4 +25,7 @@ preview_id = "a3f5e36e5d1647c5ae18180ddf9893fe"
 SPEED_TIMEOUT_MS = "5000"   # 源地址延迟阈值（毫秒）
 SITE_TIMEOUT_MS = "3000"    # 站点 API 延迟阈值（毫秒）
 FETCH_TIMEOUT_MS = "5000"   # 抓取配置 JSON 超时（毫秒）
-WORKER_BASE_URL = "https://tvbox.rio.edu.kg"  # CF 边缘代理依赖此配置（JAR/MacCMS/直播源代理）
+WORKER_BASE_URL = "https://tvp.qzz.io"  # 自己的域名：JAR/图片代理走自己 Worker，不再依赖 tvbox.rio.edu.kg
+STABLE_ENABLED = "true"       # 稳定版（约 50 站）作为默认输出，全量版走 /full
+STABLE_MAX_SITES = "50"       # 稳定版站点上限
+STABLE_PROBE_BUDGET = "40"    # 单次聚合探测子请求预算（CF 免费版 50 上限内）

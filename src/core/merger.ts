@@ -11,6 +11,7 @@ import {
   deduplicateHosts,
   deduplicateStrings,
 } from './dedup';
+import { containsLocalRef, normalizeUrlLike } from './stable-profile';
 
 /**
  * 将多个 TVBox 配置合并成一个
@@ -85,21 +86,15 @@ export function mergeConfigs(sourcedConfigs: SourcedConfig[]): MergeResult {
   // Step 4: 去重
   const dedupedSites = deduplicateSites(allSites);
 
-  // dedup 后用实际 key 构建 siteSourceMap
+  // dedup 后用实际 key 构建 siteSourceMap（api 反查用预建 Map，避免 O(n^2)）
+  const sourceByApi = new Map<string, string>();
+  for (const [dk, source] of sourceByDedupKey) {
+    const api = dk.slice(dk.indexOf('|') + 1);
+    if (!sourceByApi.has(api)) sourceByApi.set(api, source);
+  }
   for (const site of dedupedSites) {
-    const dk = `${site.key}|${site.api}`;
-    const source = sourceByDedupKey.get(dk);
-    if (source) {
-      siteSourceMap.set(site.key, source);
-    } else {
-      // key 被改名（加了后缀），用 api 反查
-      for (const [mapDk, mapSource] of sourceByDedupKey) {
-        if (mapDk.endsWith(`|${site.api}`)) {
-          siteSourceMap.set(site.key, mapSource);
-          break;
-        }
-      }
-    }
+    const source = sourceByDedupKey.get(`${site.key}|${site.api}`) || sourceByApi.get(site.api);
+    if (source) siteSourceMap.set(site.key, source);
   }
 
   const merged: TVBoxConfig = {
@@ -183,10 +178,23 @@ export function cleanEmptyEntries(config: TVBoxConfig): TVBoxConfig {
     doh: config.doh?.length || 0,
   };
 
-  const sites = (config.sites || []).filter(s => s.key && s.api);
-  const parses = (config.parses || []).filter(p => p.name && p.url);
-  const lives = (config.lives || []).filter(l => (l.url || l.api));
-  const doh = (config.doh || []).filter(d => d.name && d.url);
+  // 顺带修复 https://https:// 这类重复 scheme 的畸形地址
+  const sites = (config.sites || [])
+    .filter(s => s.key && s.api)
+    .map(s => ({ ...s, api: normalizeUrlLike(s.api) }));
+  const parses = (config.parses || [])
+    .filter(p => p.name && p.url)
+    .map(p => ({ ...p, url: normalizeUrlLike(p.url) }));
+  const lives = (config.lives || [])
+    .filter(l => (l.url || l.api || (l.group && l.channels)))
+    .map(l => ({
+      ...l,
+      ...(l.url ? { url: normalizeUrlLike(l.url) } : {}),
+      ...(l.api ? { api: normalizeUrlLike(l.api) } : {}),
+    }));
+  const doh = (config.doh || [])
+    .filter(d => d.name && d.url)
+    .map(d => ({ ...d, url: normalizeUrlLike(d.url) }));
 
   const removed =
     (before.sites - sites.length) +
@@ -210,36 +218,32 @@ export function cleanEmptyEntries(config: TVBoxConfig): TVBoxConfig {
  * 这些地址依赖用户本地 TVBox 代理服务，聚合后对其他用户是死链
  */
 export function cleanLocalRefs(config: TVBoxConfig): TVBoxConfig {
-  const isLocal = (url: string) =>
-    url.includes('127.0.0.1') || url.includes('localhost');
-
   const sites = (config.sites || []).filter((site) => {
-    // 过滤 api 包含本地地址的站点
-    if (site.api && isLocal(site.api)) {
-      console.log(`[cleaner] Removed site ${site.key}: local api ${site.api}`);
-      return false;
-    }
-    // 过滤 ext 字符串包含本地地址的站点
-    if (typeof site.ext === 'string' && isLocal(site.ext)) {
-      console.log(`[cleaner] Removed site ${site.key}: local ext`);
+    // 过滤 api / ext（字符串或 dict 任意层级）/ jar 包含本地地址的站点
+    // 审计发现 ext dict 里藏 127.0.0.1 的站点旧逻辑漏删，电视盒本地代理未起时必死
+    if (containsLocalRef(site.api) || containsLocalRef(site.ext) || containsLocalRef(site.jar)) {
+      console.log(`[cleaner] Removed site ${site.key}: local ref`);
       return false;
     }
     return true;
   });
 
   const lives = (config.lives || []).filter((live) => {
-    if (live.url && isLocal(live.url)) {
-      console.log(`[cleaner] Removed live ${live.name || 'unnamed'}: local url ${live.url}`);
+    if (containsLocalRef(live.url) || containsLocalRef(live.api)) {
+      console.log(`[cleaner] Removed live ${live.name || 'unnamed'}: local url`);
       return false;
     }
     return true;
   });
 
+  const parses = (config.parses || []).filter((parse) => !containsLocalRef(parse.url));
+
   const removedSites = (config.sites?.length || 0) - sites.length;
   const removedLives = (config.lives?.length || 0) - lives.length;
-  if (removedSites > 0 || removedLives > 0) {
-    console.log(`[cleaner] Removed ${removedSites} sites, ${removedLives} lives with local refs`);
+  const removedParses = (config.parses?.length || 0) - parses.length;
+  if (removedSites > 0 || removedLives > 0 || removedParses > 0) {
+    console.log(`[cleaner] Removed ${removedSites} sites, ${removedParses} parses, ${removedLives} lives with local refs`);
   }
 
-  return { ...config, sites, lives };
+  return { ...config, sites, parses, lives };
 }

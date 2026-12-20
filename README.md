@@ -1,6 +1,6 @@
-# TVBox Source Aggregator
+# TVBox Stable
 
-将多个 TVBox 配置源合并成一个稳定的聚合地址。自动测速筛选、站点级去重、Spider JAR 智能分配。
+将多个 TVBox 配置源合并成一个稳定的聚合地址。默认输出约 50 个经探测验证、带分类、分散来源的正常影视站点；全量版保留全部子站点。直播只保留各电视台频道（无直播平台），带 EPG 节目单与台标。
 
 支持三种部署方式：**Cloudflare Worker**（免费）、**Docker**（一行命令）、**本地运行**（一键脚本）。
 
@@ -10,8 +10,14 @@
 - **站点去重** — 不同源中的相同站点只保留一份
 - **Spider JAR 智能分配** — 自动处理 type:3 站点的 JAR 依赖冲突
 - **测速筛选**（可选） — 自动过滤不可达或高延迟的源
+- **稳定版筛选** — 母链接作候选池，全量版保留全部子站点，默认只输出约 50 个经限量探测与质量评分筛选的站点（解析 ≤8、直播 ≤3）
+- **只看正常影视** — 稳定版剔除网盘、短剧、动漫专站、体育、BT/P2P 等；除直播外站点必须有分类证据（配置自带或探测读回）
+- **不把鸡蛋放一个篮子** — 限制单个母链接、api 主机、JAR、ext 主机与同品牌采集站的占比
+- **探测轮换与健康账本** — 每 10 分钟自动测下一批候选站；连续失败自动剔除，多次通过优先入选
+- **质量门与回滚** — 新稳定版骤降时保留上一版，后台可一键回滚
+- **电视台直播** — `/live-tv.m3u` 只含央视/卫视/港澳台/地方台，带 EPG 与台标，每 6 小时刷新
 - **管理后台** — 网页端添加/删除源，触发刷新
-- **定时更新** — 每天自动重新聚合，客户端无感知
+- **定时更新** — 每小时自动重新聚合，客户端无感知
 - **容错设计** — 聚合失败时保留上次有效缓存
 
 ---
@@ -23,8 +29,8 @@
 ### 1. 克隆仓库
 
 ```bash
-git clone https://gitee.com/tengxiaobao/tvbox-source-aggregator.git
-cd tvbox-source-aggregator
+git clone https://github.com/898l/tvbox.git
+cd tvbox
 ```
 
 ### 2. 配置环境变量
@@ -66,8 +72,8 @@ docker compose up -d --build  # 重新构建并启动
 ### 1. 克隆仓库
 
 ```bash
-git clone https://gitee.com/tengxiaobao/tvbox-source-aggregator.git
-cd tvbox-source-aggregator
+git clone https://github.com/898l/tvbox.git
+cd tvbox
 ```
 
 ### 2. 一键启动
@@ -114,8 +120,8 @@ nohup node scripts/start.js > tvbox.log 2>&1 &
 ### 2. 克隆仓库
 
 ```bash
-git clone https://gitee.com/tengxiaobao/tvbox-source-aggregator.git
-cd tvbox-source-aggregator
+git clone https://github.com/898l/tvbox.git
+cd tvbox
 npm install
 ```
 
@@ -177,12 +183,29 @@ http://你的地址:5678/
 
 | 端点 | 方法 | 说明 |
 |------|------|------|
-| `/` | GET | TVBox 配置 JSON（客户端填这个地址） |
+| `/` | GET | 稳定版 TVBox 配置 JSON（约 50 站，客户端填这个地址） |
+| `/stable` / `/stable.json` | GET | 稳定版配置别名 |
+| `/full` / `/full.json` | GET | 全量版配置（全部子站点） |
 | `/status` | GET | 监控仪表盘页面 |
 | `/status-data` | GET | 状态数据 JSON |
 | `/admin` | GET | 管理后台（密码保护） |
 | `/admin/sources` | GET/POST/DELETE | 源管理 API（密码保护） |
+| `/admin/stable-profile` | GET/PUT | 稳定版筛选配置与最近报告（密码保护） |
 | `/refresh` | POST | 手动触发聚合刷新 |
+
+### 稳定版与全量版
+
+母链接展开的子站点可能有数百个，其中不少已失效。聚合时除全量配置外，还会生成稳定版：
+
+- 按 direct（type 0/1）/ DRPY（type 3 URL）/ CSP（type 3 类名）配额混合，默认约 50 站；
+- 排除明文 http api、ext 本地引用（127.0.0.1）、指纹重复与探测失败站点；
+- 限制单个母链接 / api 主机 / JAR 的占比，避免单点依赖占满列表；
+- CF 部署只对候选池做限量探测（默认预算 30 个子请求），不测全部站点；
+- 解析只留约 8 条、直播列表只留约 5 条，并修复 `https://https://` 畸形地址。
+
+`/` 默认输出稳定版，`/full` 输出全量版。筛选参数可用环境变量或
+`GET/PUT /admin/stable-profile` 调整，修改后下一次聚合生效。
+`/status-data` 会返回全量与稳定版计数及最近一次筛选报告。
 
 ---
 
@@ -249,7 +272,16 @@ echo "your-api-key" | npx wrangler secret put ZBAPE_API_KEY
 | `SPEED_TIMEOUT_MS` | 源延迟阈值 | `5000` |
 | `FETCH_TIMEOUT_MS` | fetch 配置超时 | `5000` |
 | `DATA_DIR` | 数据存储目录（Docker/本地） | `./data` |
+| `WORKER_BASE_URL` | CF 部署自己的域名（JAR/图片代理走自己 Worker） | - |
+| `STABLE_ENABLED` | 是否启用稳定版默认输出 | `true` |
+| `STABLE_MAX_SITES` | 稳定版站点上限 | `50` |
+| `STABLE_PROBE_BUDGET` | 单次聚合探测子请求预算（CF 免费版建议 ≤30） | CF `30` / Node `120` |
 
 ## License
 
 MIT
+
+
+## 致谢
+
+本项目基于 [riowang88/tvbox-source-aggregator](https://github.com/riowang88/tvbox-source-aggregator) 独立演进，感谢原作者的聚合框架。

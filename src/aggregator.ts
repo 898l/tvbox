@@ -9,7 +9,11 @@ import { macCMSToTVBoxSites, processMacCMSForLocal } from './core/maccms';
 import { rewriteJarUrls } from './core/jar-proxy';
 import { mergeLivesToNative, type LiveSourceInput } from './core/live-merger';
 import { loadSpeedMap as loadChannelSpeedMap } from './core/channel-probe';
-import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_SOURCE_URLS, KV_LAST_UPDATE, KV_MANUAL_SOURCES, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_CHANNEL_MERGED_TREE, KV_AGG_LOGS, AGG_LOGS_MAX, KV_SITE_SNAPSHOT, KV_DEDUP_CONFIG } from './core/config';
+import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_STABLE, KV_MERGED_CONFIG_FULL, KV_SOURCE_URLS, KV_LAST_UPDATE, KV_MANUAL_SOURCES, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_CHANNEL_MERGED_TREE, KV_AGG_LOGS, AGG_LOGS_MAX, KV_SITE_SNAPSHOT, KV_DEDUP_CONFIG, KV_STABLE_PROFILE_REPORT } from './core/config';
+import { loadStableProfile, buildStableConfig, selectStableCandidates, type StableSiteMeta, type HealthEntry } from './core/stable-profile';
+import { probeStablePool } from './core/stable-probe';
+import { saveStableProbePending, loadHealthHistory, saveStableSiteMeta, publishStable, sortCandidatesForProbe } from './core/stable-job';
+import { buildLiveOverride } from './core/live-tv';
 import { loadBlacklist, applyBlacklist, pruneBlacklist, saveBlacklist } from './core/blacklist';
 import { transformSiteNames } from './core/cleaner';
 import { parseConfigJson, type FetchProxyConfig } from './core/fetcher';
@@ -251,6 +255,20 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
   merged = cleanEmptyEntries(merged);
   merged = cleanLocalRefs(merged);
 
+  // 稳定版元数据：在搜索配额改写 searchable 之前保存原始信号与来源
+  const stableSiteMeta = new Map<string, StableSiteMeta>();
+  for (const site of merged.sites || []) {
+    stableSiteMeta.set(site.key, {
+      sourceName: siteSourceMap.get(site.key),
+      searchable: site.searchable,
+      quickSearch: site.quickSearch,
+    });
+  }
+  const stableProfile = await loadStableProfile(storage, {
+    enabled: config.stableEnabled,
+    maxSites: config.stableMaxSites,
+  });
+
   // Step 4.7: 搜索配额（JS 排除 + 置顶排序 + 可选截断）
   const quotaConfig = await loadSearchQuota(storage);
   if (merged.sites) {
@@ -302,29 +320,81 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
     console.log('[aggregation] Step 5.7: No cloud credentials configured, skipping');
   }
 
-  // Step 6: 站点测速 + 不可达过滤 + name 标记（CF 和 Node.js 统一）
+  // Step 6: 探测
+  // - Node/Docker：沿用全量站点测速 + 不可达过滤，并额外探测解析/直播候选
+  // - CF：免费版 50 子请求上限，测全部站点必然超限（旧逻辑在 CF 上实际不可用）。
+  //   改为只对稳定版候选池做限量探测（默认预算 30），全量配置不因探测删站，
+  //   探测失败的站点只是不进稳定版。
   const speedTestRaw = await storage.get(KV_SPEED_TEST_ENABLED);
   const speedTestEnabled = speedTestRaw !== 'false'; // 默认启用
   let siteSpeedMap: Map<string, number | null> = new Map();
+  let stableSiteHealth = new Map<string, HealthEntry>();
+  let stableParseHealth = new Map<string, HealthEntry>();
+  let stableLiveHealth = new Map<string, HealthEntry>();
+  const isCf = !!config.workerBaseUrl;
 
-  if (!speedTestEnabled) {
-    console.log('[aggregation] Step 6: Speed test disabled, skipping');
-  } else if (merged.sites && merged.sites.length > 0) {
-    console.log('[aggregation] Step 6: Site speed test + unreachable filtering...');
+  if (merged.sites && merged.sites.length > 0 && speedTestEnabled && !isCf) {
+    console.log('[aggregation] Step 6: Site speed test + unreachable filtering (Node)...');
     siteSpeedMap = await batchSiteSpeedTest(merged.sites, config.siteTimeoutMs);
 
     if (siteSpeedMap.size > 0) {
-      // 过滤不可达站点（含安全阀）
-      const { sites: filteredSites, filtered } = filterUnreachableSites(merged.sites, siteSpeedMap);
+      const { sites: filteredSites } = filterUnreachableSites(merged.sites, siteSpeedMap);
       merged.sites = filteredSites;
+      merged.sites = appendSpeedToName(merged.sites, siteSpeedMap);
+      for (const [key, speedMs] of siteSpeedMap) {
+        stableSiteHealth.set(key, speedMs === null ? { status: 'fail' } : { status: 'ok', speedMs });
+      }
+    }
 
-      // 本地模式追加延迟标签到站点名称
-      if (!config.workerBaseUrl) {
-        merged.sites = appendSpeedToName(merged.sites, siteSpeedMap);
+    if (stableProfile.probeEnabled) {
+      const probe = await probeStablePool({
+        candidateSites: [],
+        parses: merged.parses || [],
+        lives: merged.lives || [],
+        timeoutMs: Math.max(config.siteTimeoutMs, 5000),
+        budget: config.stableProbeBudget ?? 20,
+      });
+      stableParseHealth = probe.parseHealth;
+      stableLiveHealth = probe.liveHealth;
+    }
+  } else if (merged.sites && merged.sites.length > 0 && stableProfile.probeEnabled) {
+    const healthHistory = await loadHealthHistory(storage);
+    const candidates = selectStableCandidates(merged.sites, stableProfile, { siteMeta: stableSiteMeta, pinnedKeys: quotaConfig.pinnedKeys, healthHistory });
+    // 探测轮换：从未测过且无分类证据的优先，让有分类的稳定池逐轮长大
+    const sortedCandidates = sortCandidatesForProbe(candidates, healthHistory);
+    candidates.length = 0;
+    candidates.push(...sortedCandidates);
+    await saveStableSiteMeta(storage, stableSiteMeta, quotaConfig.pinnedKeys);
+    if (isCf) {
+      // CF 聚合调用子请求配额已被拉源耗尽，同调用探测会全部失败；
+      // 存为待探测任务，由 cron / 管理接口的独立调用执行后重建稳定版。
+      console.log('[aggregation] Step 6: Saving stable probe job for separate invocation...');
+      await saveStableProbePending(storage, {
+        candidateSites: candidates,
+        parses: merged.parses || [],
+        lives: merged.lives || [],
+        siteMeta: [...stableSiteMeta.entries()],
+        pinnedKeys: quotaConfig.pinnedKeys || [],
+      });
+    } else {
+      const budget = config.stableProbeBudget ?? 120;
+      console.log(`[aggregation] Step 6: Stable candidate probing (budget ${budget}, Node)...`);
+      const probe = await probeStablePool({
+        candidateSites: candidates,
+        parses: merged.parses || [],
+        lives: merged.lives || [],
+        timeoutMs: Math.max(config.siteTimeoutMs, 5000),
+        budget,
+      });
+      stableSiteHealth = probe.siteHealth;
+      stableParseHealth = probe.parseHealth;
+      stableLiveHealth = probe.liveHealth;
+      for (const [key, entry] of stableSiteHealth) {
+        siteSpeedMap.set(key, entry.status === 'ok' ? (entry.speedMs ?? 0) : null);
       }
     }
   } else {
-    console.log('[aggregation] Step 6: No sites to test');
+    console.log('[aggregation] Step 6: Probing disabled or no sites, skipping');
   }
 
   // Step 6.2: 相似名称去重（保留响应速度最快的站点）
@@ -455,15 +525,35 @@ async function _runAggregation(storage: Storage, config: AppConfig, startTime: n
     }
   }
 
+  // Step 7.8: 构建稳定版（约 50 站）——全量配置保留全部子站点，
+  // 稳定版作为默认输出（/），全量版走 /full
+  const { config: stableConfig, report: stableReport } = buildStableConfig(merged, stableProfile, {
+    pinnedKeys: quotaConfig.pinnedKeys,
+    healthHistory: await loadHealthHistory(storage),
+    liveOverride: await buildLiveOverride(storage, config.workerBaseUrl),
+    siteMeta: stableSiteMeta,
+    siteHealth: stableSiteHealth,
+    parseHealth: stableParseHealth,
+    liveHealth: stableLiveHealth,
+  });
+  console.log(
+    `[aggregation] Step 7.8: Stable profile: ${stableReport.selectedSites}/${stableReport.totalSites} sites ` +
+    `(direct ${stableReport.byCategory.direct}, drpy ${stableReport.byCategory.drpy}, csp ${stableReport.byCategory.csp}), ` +
+    `${stableReport.selectedParses} parses, ${stableReport.selectedLives} lives, ` +
+    `probed ok ${stableReport.probedOk}, unknown ${stableReport.probedUnknown}`,
+  );
+
   // Step 8: 存入存储
   const mergedJson = JSON.stringify(merged);
   await storage.put(KV_MERGED_CONFIG, mergedJson);
+  await publishStable(storage, stableConfig, stableReport);
   await storage.put(KV_LAST_UPDATE, new Date().toISOString());
 
   const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
   console.log(
     `[aggregation] Done in ${elapsed}s. ` +
-      `${merged.sites?.length} sites, ${merged.parses?.length} parses, ${merged.lives?.length} lives`,
+      `Full: ${merged.sites?.length} sites, ${merged.parses?.length} parses, ${merged.lives?.length} lives; ` +
+      `Stable: ${stableConfig.sites?.length} sites, ${stableConfig.parses?.length} parses, ${stableConfig.lives?.length} lives`,
   );
 
   // Step 9: 聚合日志

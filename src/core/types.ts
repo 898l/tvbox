@@ -166,6 +166,10 @@ export interface AppConfig {
   maccmsApiUrl?: string;
   maccmsAesKey?: string;
   maccmsAesIv?: string;
+  // 稳定版（约 50 站）环境变量覆盖；未设置时用 KV 配置/默认值
+  stableEnabled?: boolean;
+  stableMaxSites?: number;
+  stableProbeBudget?: number; // 单次聚合允许的探测子请求上限（CF 免费版需克制）
 }
 
 // 边缘函数代理配置
@@ -276,4 +280,47 @@ export interface ChannelProbeStatus {
   totalChannels: number;     // 合并后频道数
   coverage: number;          // 覆盖率（success/totalUrls，百分比）
   error?: string;
+}
+
+// ═══ 稳定版筛选（约 50 站）══════════════════════════════
+
+export interface StableProfileConfig {
+  enabled: boolean;        // 是否生成稳定版并作为默认输出
+  maxSites: number;        // 稳定版站点上限（默认 50）
+  maxParses: number;       // 稳定版解析上限（默认 8）
+  maxLives: number;        // 稳定版直播列表上限（默认 5）
+  perSourceCap: number;    // 单个母链接在稳定版中的站点上限
+  perApiHostCap: number;   // 单个 api 主机在稳定版中的站点上限
+  perJarCap: number;       // 单个 JAR（按 md5/url）在稳定版中的站点上限
+  probeEnabled: boolean;   // 聚合时是否对候选站点/解析/直播做限量探测
+}
+
+export type StableSiteCategory = 'direct' | 'drpy' | 'csp' | 'other';
+
+export interface StableSelectedSite {
+  key: string;
+  name?: string;
+  category: StableSiteCategory;
+  score: number;
+  sourceName?: string;
+  probed: 'ok' | 'fail' | 'unknown';
+  speedMs?: number;
+}
+
+export interface StableProfileReport {
+  updatedAt: string;
+  enabled: boolean;
+  targetSites: number;
+  totalSites: number;
+  selectedSites: number;
+  selectedParses: number;
+  selectedLives: number;
+  byCategory: Record<StableSiteCategory, number>;
+  probedOk: number;
+  probedFail: number;
+  probedUnknown: number;
+  rejected: Record<string, number>; // 硬拒绝原因 → 数量
+  probeIgnored?: boolean; // 本轮探测系统性全失败，已忽略探测结果
+  probeErrorSample?: string; // 探测失败的错误样本（诊断用）
+  selected: StableSelectedSite[];
 }

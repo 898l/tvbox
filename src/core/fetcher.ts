@@ -89,7 +89,8 @@ async function expandSources(
       } else {
         configs.push({
           sourceUrl: source.url,
-          sourceName: source.name,
+          // 无名母链接用域名作来源标识，避免防集中统计把多个母链接算成一个篮子
+          sourceName: source.name || (() => { try { return new URL(source.url).hostname; } catch { return source.url; } })(),
           config: fetchedConfig!,
           speedMs: fetchResult.speedMs,
         });

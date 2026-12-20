@@ -81,6 +81,9 @@ async function buildConfig(port: number): Promise<AppConfig> {
     maccmsApiUrl: process.env.MACCMS_API_URL,
     maccmsAesKey: process.env.MACCMS_AES_KEY,
     maccmsAesIv: process.env.MACCMS_AES_IV,
+    stableEnabled: process.env.STABLE_ENABLED === undefined ? undefined : process.env.STABLE_ENABLED !== 'false',
+    stableMaxSites: parseInt(process.env.STABLE_MAX_SITES || '') || undefined,
+    stableProbeBudget: parseInt(process.env.STABLE_PROBE_BUDGET || '') || undefined,
   };
 }
 

@@ -1,12 +1,14 @@
 {
-  "name": "tvbox-source-aggregator",
-  "version": "2.0.0",
+  "name": "tvbox-stable",
+  "version": "3.0.0",
   "private": true,
   "scripts": {
     "dev:cf": "wrangler dev",
     "deploy": "wrangler deploy",
     "build:node": "node scripts/build.js",
     "start": "node scripts/start.js",
+    "test": "node scripts/test-stable.mjs",
+    "typecheck": "tsc --noEmit",
     "types": "wrangler types"
   },
   "dependencies": {

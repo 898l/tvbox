@@ -3,7 +3,10 @@
 import { Hono } from 'hono';
 import type { Storage } from './storage/interface';
 import type { AppConfig, SourceEntry, MacCMSSourceEntry, LiveSourceEntry, NameTransformConfig, EdgeProxyConfig } from './core/types';
-import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_FULL, KV_MANUAL_SOURCES, KV_LAST_UPDATE, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, LIVE_PROXY_TTL, IMG_PROXY_TTL, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_CRON_INTERVAL, DEFAULT_CRON_INTERVAL, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_AGG_LOGS, KV_BG_SETTINGS, KV_DEDUP_CONFIG } from './core/config';
+import { KV_MERGED_CONFIG, KV_MERGED_CONFIG_STABLE, KV_MERGED_CONFIG_FULL, KV_MANUAL_SOURCES, KV_LAST_UPDATE, KV_MACCMS_SOURCES, KV_LIVE_SOURCES, KV_BLACKLIST, LIVE_PROXY_TTL, IMG_PROXY_TTL, KV_INLINE_PREFIX, KV_NAME_TRANSFORM, KV_CRON_INTERVAL, DEFAULT_CRON_INTERVAL, KV_SOURCE_HEALTH, KV_SPEED_TEST_ENABLED, KV_EDGE_PROXIES, KV_SEARCH_QUOTA_REPORT, KV_AGG_LOGS, KV_BG_SETTINGS, KV_DEDUP_CONFIG, KV_STABLE_PROFILE_REPORT, KV_CURATED_LIVE_M3U } from './core/config';
+import { loadStableProfile, saveStableProfile } from './core/stable-profile';
+import { runStableProbeJob, loadHealthHistory, rollbackStable, prepareRotationProbe } from './core/stable-job';
+import { refreshCuratedLive, loadCuratedLiveMeta } from './core/live-tv';
 import { loadGroupOrder, saveGroupOrder } from './core/group-order';
 import { parseConfigJson, isMultiRepoConfig, extractMultiRepoEntries } from './core/fetcher';
 import { decodeConfigResponse } from './core/decoder';
@@ -57,8 +60,22 @@ export function createApp(deps: AppDeps): Hono {
   const { storage, config } = deps;
 
   // ─── 主配置 ────────────────────────────────────────────
+  // 默认输出稳定版（约 50 站）；全量版走 /full，稳定版别名 /stable。
+  // 稳定版被禁用或尚未生成时回退全量版，保证旧部署升级后不中断。
+  async function getDefaultConfig(): Promise<string | null> {
+    const profile = await loadStableProfile(storage, {
+      enabled: config.stableEnabled,
+      maxSites: config.stableMaxSites,
+    });
+    if (profile.enabled) {
+      const stable = await storage.get(KV_MERGED_CONFIG_STABLE);
+      if (stable) return stable;
+    }
+    return storage.get(KV_MERGED_CONFIG);
+  }
+
   app.get('/', async (c) => {
-    const cached = await storage.get(KV_MERGED_CONFIG);
+    const cached = await getDefaultConfig();
 
     if (!cached) {
       return c.json(
@@ -74,9 +91,95 @@ export function createApp(deps: AppDeps): Hono {
     });
   });
 
-  // ─── 纯直播配置 ────────────────────────────────────────
-  app.get('/live-config', async (c) => {
+  // ─── 全量版 / 稳定版别名 ───────────────────────────────
+  app.get('/full', async (c) => {
     const cached = await storage.get(KV_MERGED_CONFIG);
+    if (!cached) {
+      return c.json({ error: 'No config available yet. Add sources in /admin and trigger a refresh.' }, 503);
+    }
+    return c.body(cached, 200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=1800',
+      'Access-Control-Allow-Origin': '*',
+    });
+  });
+
+  app.get('/full.json', async (c) => {
+    const cached = await storage.get(KV_MERGED_CONFIG);
+    if (!cached) return c.json({ error: 'No config available yet.' }, 503);
+    return c.body(cached, 200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=1800',
+      'Access-Control-Allow-Origin': '*',
+      'Content-Disposition': 'attachment; filename="tvbox-config-full.json"',
+    });
+  });
+
+  app.get('/stable', async (c) => {
+    const cached = (await storage.get(KV_MERGED_CONFIG_STABLE)) || (await storage.get(KV_MERGED_CONFIG));
+    if (!cached) {
+      return c.json({ error: 'No config available yet. Add sources in /admin and trigger a refresh.' }, 503);
+    }
+    return c.body(cached, 200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=1800',
+      'Access-Control-Allow-Origin': '*',
+    });
+  });
+
+  app.get('/stable.json', async (c) => {
+    const cached = (await storage.get(KV_MERGED_CONFIG_STABLE)) || (await storage.get(KV_MERGED_CONFIG));
+    if (!cached) return c.json({ error: 'No config available yet.' }, 503);
+    return c.body(cached, 200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=1800',
+      'Access-Control-Allow-Origin': '*',
+      'Content-Disposition': 'attachment; filename="tvbox-config-stable.json"',
+    });
+  });
+
+  // ─── 纯直播配置 ────────────────────────────────────────
+  // 电视台专用直播列表（只含各电视台，无直播平台）
+  app.get('/live-tv.m3u', async (c) => {
+    const m3u = await storage.get(KV_CURATED_LIVE_M3U);
+    if (!m3u) return c.text('#EXTM3U\n', 200, { 'Content-Type': 'audio/x-mpegurl; charset=utf-8' });
+    return c.text(m3u, 200, { 'Content-Type': 'audio/x-mpegurl; charset=utf-8' });
+  });
+
+  app.post('/admin/stable-rotation/run', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const prepared = await prepareRotationProbe(storage, config);
+    if (!prepared) {
+      return c.json({ success: true, prepared: false, message: 'Stable full or candidates exhausted' });
+    }
+    const result = await runStableProbeJob(storage, config);
+    return c.json({ success: true, prepared: true, ...result });
+  });
+
+  app.post('/admin/stable-rollback', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const selectedSites = await rollbackStable(storage);
+    if (selectedSites === null) {
+      return c.json({ success: false, error: 'No backup available' }, 404);
+    }
+    return c.json({ success: true, selectedSites });
+  });
+
+  app.post('/admin/live-tv/refresh', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const meta = await refreshCuratedLive(storage);
+    if (!meta) return c.json({ success: false, error: 'No live source fetched' }, 502);
+    return c.json({ success: true, ...meta });
+  });
+
+  app.get('/live-config', async (c) => {
+    const cached = await getDefaultConfig();
 
     if (!cached) {
       return c.json({ error: 'No config available yet.' }, 503);
@@ -108,7 +211,7 @@ export function createApp(deps: AppDeps): Hono {
 
   // ─── .json 下载别名 ────────────────────────────────────
   app.get('/index.json', async (c) => {
-    const cached = await storage.get(KV_MERGED_CONFIG);
+    const cached = await getDefaultConfig();
     if (!cached) {
       return c.json({ error: 'No config available yet.' }, 503);
     }
@@ -121,7 +224,7 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   app.get('/live.json', async (c) => {
-    const cached = await storage.get(KV_MERGED_CONFIG);
+    const cached = await getDefaultConfig();
     if (!cached) {
       return c.json({ error: 'No config available yet.' }, 503);
     }
@@ -150,24 +253,49 @@ export function createApp(deps: AppDeps): Hono {
     const macCMSSources = await storage.get(KV_MACCMS_SOURCES);
     const liveSources = await storage.get(KV_LIVE_SOURCES);
     const cached = await storage.get(KV_MERGED_CONFIG);
+    const stableCached = await storage.get(KV_MERGED_CONFIG_STABLE);
+    const stableReportRaw = await storage.get(KV_STABLE_PROFILE_REPORT);
+    const stableProfile = await loadStableProfile(storage, {
+      enabled: config.stableEnabled,
+      maxSites: config.stableMaxSites,
+    });
 
-    let siteCount = 0;
-    let parseCount = 0;
-    let liveCount = 0;
-    if (cached) {
+    const countOf = (raw: string | null) => {
+      if (!raw) return { sites: 0, parses: 0, lives: 0 };
       try {
-        const parsed = JSON.parse(cached);
-        siteCount = parsed.sites?.length || 0;
-        parseCount = parsed.parses?.length || 0;
-        liveCount = parsed.lives?.length || 0;
+        const parsed = JSON.parse(raw);
+        return {
+          sites: parsed.sites?.length || 0,
+          parses: parsed.parses?.length || 0,
+          lives: parsed.lives?.length || 0,
+        };
       } catch {
-        // ignore
+        return { sites: 0, parses: 0, lives: 0 };
       }
+    };
+    const fullCounts = countOf(cached);
+    const stableCounts = countOf(stableCached);
+    let stableReport: unknown = null;
+    if (stableReportRaw) {
+      try {
+        const parsed = JSON.parse(stableReportRaw);
+        // 公开状态只给汇总，入选名单（含母链接名）只在管理后台 API 返回
+        const { selected: _selected, ...summary } = parsed;
+        stableReport = summary;
+      } catch { /* ignore */ }
     }
 
+    const healthHistory = await loadHealthHistory(storage);
+    const liveTvMeta = await loadCuratedLiveMeta(storage);
     const warnings: string[] = [];
     if (config.dockerMissingBaseUrl) {
       warnings.push('docker_no_base_url');
+    }
+    if (stableProfile.enabled && cached && !stableCached) {
+      warnings.push('stable_not_generated_yet');
+    }
+    if (stableProfile.enabled && stableCached && stableCounts.sites < Math.min(20, stableProfile.maxSites)) {
+      warnings.push('stable_sites_below_target');
     }
 
     return c.json({
@@ -175,9 +303,21 @@ export function createApp(deps: AppDeps): Hono {
       sourceCount: sources ? JSON.parse(sources).length : 0,
       macCMSCount: macCMSSources ? JSON.parse(macCMSSources).length : 0,
       liveSourceCount: liveSources ? JSON.parse(liveSources).length : 0,
-      sites: siteCount,
-      parses: parseCount,
-      lives: liveCount,
+      // sites/parses/lives 保持旧语义（全量），稳定版计数见 stable* 字段
+      sites: fullCounts.sites,
+      parses: fullCounts.parses,
+      lives: fullCounts.lives,
+      stableEnabled: stableProfile.enabled,
+      stableTargetSites: stableProfile.maxSites,
+      stableSites: stableCounts.sites,
+      stableParses: stableCounts.parses,
+      stableLives: stableCounts.lives,
+      stableReport,
+      // 健康账本汇总（只给计数，不暴露站点明细）
+      healthTracked: healthHistory.size,
+      healthUnstable: [...healthHistory.values()].filter((h) => h.streakFail >= 2).length,
+      healthWithCategories: [...healthHistory.values()].filter((h) => (h.categories || []).length > 0).length,
+      liveTv: liveTvMeta,
       warnings,
     });
   });
@@ -1482,6 +1622,38 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ success: true, ...cfg });
   });
 
+  // ─── 稳定版筛选配置 ────────────────────────────────────
+  app.get('/admin/stable-profile', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const profile = await loadStableProfile(storage, {
+      enabled: config.stableEnabled,
+      maxSites: config.stableMaxSites,
+    });
+    const reportRaw = await storage.get(KV_STABLE_PROFILE_REPORT);
+    let report: unknown = null;
+    if (reportRaw) {
+      try { report = JSON.parse(reportRaw); } catch { /* ignore */ }
+    }
+    return c.json({ profile, report });
+  });
+
+  app.put('/admin/stable-profile', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON' }, 400);
+    }
+    const current = await loadStableProfile(storage);
+    const saved = await saveStableProfile(storage, { ...current, ...body });
+    return c.json({ success: true, profile: saved, note: '下一次聚合后生效；可 POST /refresh 立即刷新' });
+  });
+
   // ─── 背景设置 ──────────────────────────────────────────
   app.get('/api/bg-settings', async (c) => {
     const raw = await storage.get(KV_BG_SETTINGS);
@@ -1512,6 +1684,29 @@ export function createApp(deps: AppDeps): Hono {
     };
     await storage.put(KV_BG_SETTINGS, JSON.stringify(cfg));
     return c.json({ success: true, ...cfg });
+  });
+
+  // ─── 稳定版探测任务（独立调用执行，避开聚合调用的子请求配额） ───
+  app.post('/admin/stable-probe/run', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const result = await runStableProbeJob(storage, config);
+    if (!result) return c.json({ success: true, message: 'No pending probe job' });
+    return c.json({ success: true, ...result });
+  });
+
+  app.get('/admin/stable-health', async (c) => {
+    if (!verifyAdmin(c.req.raw, config)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const history = await loadHealthHistory(storage);
+    const entries = [...history.entries()].map(([key, h]) => ({ key, ...h }));
+    return c.json({
+      tracked: entries.length,
+      unstable: entries.filter((e) => e.streakFail >= 2).length,
+      entries: entries.sort((a, b) => b.streakFail - a.streakFail || b.ok - a.ok).slice(0, 200),
+    });
   });
 
   // ─── 刷新 ─────────────────────────────────────────────

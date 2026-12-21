@@ -153,6 +153,32 @@ assert.ok(candidates.length >= 100 && candidates.length <= 150,
   `候选池大小异常: ${candidates.length}`);
 assert.ok(!candidates.some((s) => s.key === 'http_site' || s.key === 'local_ext'));
 
+// 分层排序回归：测速再快，DRPY/CSP 也不能排到直连站前面
+// （机房首字节测不到 JS/JAR 加载与上游爬取耗时，纯测速排序会把这类站顶到最前）
+const tierSites = [
+  { key: 'tier_direct', name: '直连慢站', type: 1, api: 'https://tier-direct.example.com/api', searchable: 1, categories: ['电影', '电视剧'] },
+  { key: 'tier_drpy', name: '脚本快站', type: 3, api: 'https://tier-lib.example.com/drpy.js', ext: 'https://tier-ext.example.com/e.json', searchable: 1, categories: ['电影', '电视剧'] },
+  { key: 'tier_csp', name: '蜘蛛快站', type: 3, api: 'csp_Tier', jar: 'https://tier-jar.example.com/a.jar;md5;' + 'c'.repeat(32), searchable: 1, categories: ['电影', '电视剧'] },
+];
+const tierMeta = new Map(tierSites.map((s, i) => [s.key, { sourceName: `层母链接${i}`, searchable: 1, quickSearch: 1 }]));
+const { config: tierStable } = buildStableConfig(
+  { sites: tierSites, parses: [], lives: [] },
+  { ...DEFAULT_STABLE_PROFILE, maxSites: 3 },
+  {
+    siteMeta: tierMeta,
+    siteHealth: new Map([
+      ['tier_direct', { status: 'ok', speedMs: 900 }],
+      ['tier_drpy', { status: 'ok', speedMs: 10 }],
+      ['tier_csp', { status: 'ok', speedMs: 5 }],
+    ]),
+  },
+);
+assert.deepEqual(
+  tierStable.sites.map((s) => s.key),
+  ['tier_direct', 'tier_drpy', 'tier_csp'],
+  '稳定版应按直连 > DRPY > CSP 分层，层内再按测速排',
+);
+
 console.log('stable-profile tests passed:', {
   selected: report.selectedSites,
   byCategory: report.byCategory,

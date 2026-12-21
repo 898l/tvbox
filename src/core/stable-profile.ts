@@ -589,12 +589,17 @@ export function buildStableConfig(
   };
   const { ranked, rejected } = rankSites(sites, opts);
   const selected = selectScored(ranked, profile, profile.maxSites, opts.pinnedKeys);
-  // 测速最快的放最前面：置顶优先，其次有测速记录的按速度升序，未测的按评分排后
+  // 打开速度不只看 api 首字节：直连站打开即列表，DRPY 要加载 JS，CSP 要加载 JAR 并爬上游站。
+  // 置顶优先，其次按直连 > DRPY > CSP 分层，层内按测速升序、未测的按评分排后。
+  // 分层必须写在这里（每次聚合/探测重建都走），只写在测速回写里会被下一次重建冲掉。
   const pinnedSet = new Set(opts.pinnedKeys || []);
+  const categoryRank: Record<StableSiteCategory, number> = { direct: 0, drpy: 1, csp: 2, other: 3 };
   selected.sort((a, b) => {
     const pa = pinnedSet.has(a.site.key) ? 0 : 1;
     const pb = pinnedSet.has(b.site.key) ? 0 : 1;
     if (pa !== pb) return pa - pb;
+    const rankDiff = categoryRank[a.category] - categoryRank[b.category];
+    if (rankDiff !== 0) return rankDiff;
     const sa = a.speedMs ?? Number.POSITIVE_INFINITY;
     const sb = b.speedMs ?? Number.POSITIVE_INFINITY;
     if (sa !== sb) return sa - sb;

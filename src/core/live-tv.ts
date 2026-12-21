@@ -8,14 +8,19 @@ import { KV_CURATED_LIVE_M3U, KV_CURATED_LIVE_META, KV_CURATED_LIVE_CANDIDATES, 
 import { TVBOX_UA } from './config';
 
 const LIVE_SOURCES = [
-  // 移动 OTT / 国内域名线路优先（国内宽带可达性远好于境外 IP 线路）
+  // 全部聚合到 /live-tv.m3u 一个列表；移动 OTT / 国内域名线路优先
   'https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u',
+  'https://live.fanmingming.cn/tv/m3u/ipv6.m3u',
   'https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live_lite.m3u',
+  'https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live.m3u',
   // Guovin 每日两次测速验效
   'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv4/result.m3u',
   'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv6/result.m3u',
+  'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u',
+  'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv6.m3u',
   'https://raw.githubusercontent.com/best-fan/iptv-sources/master/cn_all.m3u8',
   'https://live.zbds.top/tv/iptv4.m3u',
+  'https://iptv-org.github.io/iptv/countries/cn.m3u',
   'https://raw.githubusercontent.com/gaotianliuyun/gao/master/list.txt',
 ];
 
@@ -176,7 +181,7 @@ async function rebuildLiveM3u(
     if (sa !== sb) return sa - sb;
     return lineRank(a.url) - lineRank(b.url);
   });
-  const capped = sorted.slice(0, 800);
+  const capped = sorted.slice(0, 2000);
   const m3u = ['#EXTM3U x-tvg-url="https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/e.xml.gz"'];
   for (const ch of capped) {
     const group = ch.group || (groupRank('', ch.name) === 0 ? '央视频道' : groupRank('', ch.name) === 1 ? '卫视频道' : '地方频道');
@@ -313,7 +318,7 @@ export async function refreshCuratedLive(storage: Storage): Promise<CuratedLiveM
   for (const url of LIVE_SOURCES) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
+      const timer = setTimeout(() => controller.abort(), 20000);
       const resp = await fetch(url, {
         signal: controller.signal,
         headers: { 'User-Agent': TVBOX_UA },
@@ -333,13 +338,14 @@ export async function refreshCuratedLive(storage: Storage): Promise<CuratedLiveM
   }
   if (all.length === 0) return null;
 
-  // 同频道最多保留 3 条线路（不同 URL），按央视→卫视→港澳台→地方排序
+  // 同频道最多保留 5 条线路（不同 URL），国内线路优先保留
+  all.sort((a, b) => lineRank(a.url) - lineRank(b.url));
   const byName = new Map<string, Channel[]>();
   for (const ch of all) {
     const key = normalizeChannelName(ch.name);
     if (!key) continue;
     const list = byName.get(key) || [];
-    if (list.length < 3 && !list.some((c) => c.url === ch.url)) list.push(ch);
+    if (list.length < 5 && !list.some((c) => c.url === ch.url)) list.push(ch);
     byName.set(key, list);
   }
   const entries = [...byName.values()].flat()
@@ -347,7 +353,7 @@ export async function refreshCuratedLive(storage: Storage): Promise<CuratedLiveM
       groupRank(a.group, a.name) - groupRank(b.group, b.name) ||
       cctvNumOf(a.name) - cctvNumOf(b.name) ||
       a.name.localeCompare(b.name, 'zh'));
-  const capped = entries.slice(0, 800);
+  const capped = entries.slice(0, 2000);
   await storage.put(KV_CURATED_LIVE_CANDIDATES, JSON.stringify(capped));
   const health = await loadLiveHealth(storage);
   await rebuildLiveM3u(storage, capped, health, sourcesOk);

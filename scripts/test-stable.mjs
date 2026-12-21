@@ -144,7 +144,7 @@ assert.equal(stable.sites.filter((s) => s.searchable === 1).length, 30,
 // parses / lives 上限与畸形修复
 assert.ok(stable.parses.length <= 8, `parses 超限: ${stable.parses.length}`);
 assert.ok(stable.parses.every((p) => p.url.startsWith('https://')));
-assert.ok(stable.lives.length <= 5, `lives 超限: ${stable.lives.length}`);
+assert.ok(stable.lives.length <= 12, `lives 超限: ${stable.lives.length}`);
 assert.ok(stable.lives.every((l) => !(l.url || '').includes('https://https://')));
 
 // 候选池约为目标 3 倍
@@ -261,7 +261,7 @@ assert.equal(stableRes.status, 200);
 const stableJson = await stableRes.json();
 assert.equal(stableJson.sites.length, 50, `默认输出应为稳定版 50 站，实际 ${stableJson.sites.length}`);
 assert.ok(stableJson.parses.length <= 8);
-assert.ok(stableJson.lives.length <= 5);
+assert.ok(stableJson.lives.length <= 12);
 assert.ok(
   stableJson.sites.every((s) => !s.jar || !s.jar.includes('tvbox.example.com')),
   'https JAR 应保留原始地址，不改写到自己域名',

@@ -378,9 +378,15 @@ export async function buildLiveOverride(
   return [
     { name: '电视台直播', type: 0, url: `${workerBaseUrl.replace(/\/$/, '')}/live-tv.m3u` },
     { name: '移动IPv6直播', type: 0, url: 'https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u' },
+    { name: '移动IPv6备用', type: 0, url: 'https://live.fanmingming.cn/tv/m3u/ipv6.m3u' },
     { name: 'Guovin直播', type: 0, url: 'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv6/result.m3u' },
+    { name: 'Guovin备用', type: 0, url: 'https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv4/result.m3u' },
     { name: '移动OTT直播', type: 0, url: 'https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live_lite.m3u' },
+    { name: 'CCSH全量直播', type: 0, url: 'https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/live.m3u' },
+    { name: 'suxuang直播', type: 0, url: 'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u' },
+    { name: 'suxuang IPv6', type: 0, url: 'https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv6.m3u' },
     { name: '央视卫视备用', type: 0, url: 'https://raw.githubusercontent.com/best-fan/iptv-sources/master/cn_all.m3u8' },
     { name: '电视台备用', type: 0, url: 'https://live.zbds.top/tv/iptv4.m3u' },
+    { name: 'iptv-org中国', type: 0, url: 'https://iptv-org.github.io/iptv/countries/cn.m3u' },
   ];
 }

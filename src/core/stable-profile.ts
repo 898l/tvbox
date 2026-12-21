@@ -25,7 +25,7 @@ export const DEFAULT_STABLE_PROFILE: StableProfileConfig = {
   enabled: true,
   maxSites: 50,
   maxParses: 8,
-  maxLives: 5,
+  maxLives: 12,
   perSourceCap: 6,
   perApiHostCap: 4,
   perJarCap: 8,

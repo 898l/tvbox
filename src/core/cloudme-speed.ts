@@ -22,6 +22,8 @@ interface CloudmePending {
   testId: string;
   startedAt: string;
   urlToKeys: Record<string, string[]>;
+  // cloud.me 每批最多 20 个目标，剩余目标排队，收集完一批自动发起下一批
+  queue?: Array<{ url: string; keys: string[] }>;
 }
 
 function testableUrl(site: TVBoxSite): string | null {
@@ -75,7 +77,8 @@ export async function startCloudmeSpeed(
     keys.push(site.key);
     urlToKeys.set(url, keys);
   }
-  const targets = [...urlToKeys.keys()].slice(0, 60);
+  const allTargets = [...urlToKeys.keys()].slice(0, 60);
+  const targets = allTargets.slice(0, 20);
   if (targets.length === 0) return { started: false, reason: 'no_targets' };
 
   const resp = await apiFetch(config.cloudMeApiKey, '/tests', {
@@ -102,6 +105,7 @@ export async function startCloudmeSpeed(
     urlToKeys: Object.fromEntries(
       targets.map((t) => [targetKey(t), urlToKeys.get(t) || []]),
     ),
+    queue: allTargets.slice(20).map((t) => ({ url: t, keys: urlToKeys.get(t) || [] })),
   };
   await storage.put(KV_CLOUDME_PENDING, JSON.stringify(pending));
   await storage.put(KV_CLOUDME_LAST_RUN, pending.startedAt);
@@ -177,6 +181,34 @@ export async function collectCloudmeSpeed(
   await storage.put(KV_STABLE_HEALTH_HISTORY, JSON.stringify(Object.fromEntries(history)));
   await storage.put(KV_CLOUDME_PENDING, '');
   console.log(`[cloudme] Collected speeds for ${updated} sites`);
+
+  // 还有排队目标则立即发起下一批（每批 20 个）
+  if (pending.queue && pending.queue.length > 0) {
+    const chunk = pending.queue.slice(0, 20);
+    const resp2 = await apiFetch(config.cloudMeApiKey, '/tests', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'http',
+        mode: 'batch',
+        targets: chunk.map((c) => c.url),
+        selection: { regions: ['cn:CN-BJ'], count: 1 },
+      }),
+    });
+    if (resp2.ok) {
+      const data2 = (await resp2.json()) as { id?: string; summary?: { id?: string } };
+      const testId2 = data2.id || data2.summary?.id;
+      if (testId2) {
+        const next: CloudmePending = {
+          testId: testId2,
+          startedAt: new Date().toISOString(),
+          urlToKeys: Object.fromEntries(chunk.map((c) => [targetKey(c.url), c.keys])),
+          queue: pending.queue.slice(20),
+        };
+        await storage.put(KV_CLOUDME_PENDING, JSON.stringify(next));
+        console.log(`[cloudme] Started next batch ${testId2} for ${chunk.length} targets`);
+      }
+    }
+  }
 
   // 用新速度重建稳定版排序
   const fullRaw = await storage.get(KV_MERGED_CONFIG);

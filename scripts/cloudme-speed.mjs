@@ -5,8 +5,9 @@ const BASE = (process.env.TVBOX_BASE_URL || '').replace(/\/$/, '');
 const KEY = process.env.CLOUD_ME_API_KEY;
 const ADMIN = process.env.TVBOX_ADMIN_TOKEN;
 if (!BASE || !KEY || !ADMIN) {
-  console.error('Missing CLOUD_ME_API_KEY / TVBOX_ADMIN_TOKEN / TVBOX_BASE_URL');
-  process.exit(1);
+  // 可选功能：未配置 Secrets 时跳过，不报错（避免定时任务失败邮件）
+  console.log('cloud.me speed test skipped: CLOUD_ME_API_KEY / TVBOX_ADMIN_TOKEN / TVBOX_BASE_URL not configured');
+  process.exit(0);
 }
 
 async function api(method, path, body) {

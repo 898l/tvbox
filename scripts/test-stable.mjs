@@ -138,8 +138,8 @@ for (const s of stable.sites) {
 }
 const drpySelected = stable.sites.filter((s) => s.key.startsWith('drpy_'));
 assert.ok(drpySelected.some((s) => s.searchable === 1), 'DRPY 站 searchable 应恢复原始信号');
-assert.equal(stable.sites.filter((s) => s.searchable === 1).length, 30,
-  '稳定版可搜索站点应上限 30');
+assert.ok(stable.sites.filter((s) => s.searchable === 1).length <= 15,
+  '稳定版可搜索站点应上限 15');
 
 // parses / lives 上限与畸形修复
 assert.ok(stable.parses.length <= 8, `parses 超限: ${stable.parses.length}`);

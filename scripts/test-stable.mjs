@@ -179,6 +179,35 @@ assert.deepEqual(
   '稳定版应按直连 > DRPY > CSP 分层，层内再按测速排',
 );
 
+// ── 直播频道名归一：同频道变体必须合并，独立频道不能误合并 ──
+const liveOut = join(mkdtempSync(join(tmpdir(), 'tvbox-live-')), 'live-tv.mjs');
+buildSync({
+  entryPoints: ['src/core/live-tv.ts'],
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  outfile: liveOut,
+});
+const { canonicalChannelName } = await import(pathToFileURL(liveOut).href);
+for (const variant of ['CCTV-1', 'CCTV-1 综合', 'CCTV-1综合', 'CCTV1', 'CCTV-1综合频道', 'CCTV1高清']) {
+  assert.equal(canonicalChannelName(variant), 'CCTV-1', `${variant} 应归一为 CCTV-1`);
+}
+assert.equal(canonicalChannelName('CCTV-5 体育'), 'CCTV-5');
+assert.equal(canonicalChannelName('CCTV-5+ 体育赛事'), 'CCTV-5+');
+assert.equal(canonicalChannelName('CCTV5+'), 'CCTV-5+');
+assert.notEqual(canonicalChannelName('CCTV-5+'), canonicalChannelName('CCTV-5'), 'CCTV-5+ 是独立频道');
+assert.equal(canonicalChannelName('CCTV-4 中文国际'), 'CCTV-4');
+assert.equal(canonicalChannelName('CCTV4美洲'), 'CCTV-4美洲');
+assert.equal(canonicalChannelName('CCTV4欧洲'), 'CCTV-4欧洲');
+assert.equal(canonicalChannelName('CCTV-4K'), 'CCTV-4K');
+assert.equal(canonicalChannelName('CCTV 4K'), 'CCTV-4K');
+assert.notEqual(canonicalChannelName('CCTV-4K'), canonicalChannelName('CCTV-4'), 'CCTV-4K 是独立频道');
+assert.equal(canonicalChannelName('CCTV-13 新闻'), 'CCTV-13');
+assert.equal(canonicalChannelName('湖南卫视高清'), '湖南卫视');
+assert.equal(canonicalChannelName('湖南卫视HD'), '湖南卫视');
+assert.equal(canonicalChannelName('浙江卫视'), '浙江卫视');
+console.log('live-tv canonical name tests passed');
+
 console.log('stable-profile tests passed:', {
   selected: report.selectedSites,
   byCategory: report.byCategory,

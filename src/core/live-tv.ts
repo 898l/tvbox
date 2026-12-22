@@ -83,12 +83,39 @@ function isTvChannel(ch: Channel): boolean {
   return TV_NAME_RE.test(ch.name);
 }
 
-function normalizeChannelName(name: string): string {
-  return name
-    .replace(/\s+/g, '')
-    .replace(/[-_]/g, '')
+// 央视各频道的描述性后缀：同一频道在不同源里写法不同
+// （CCTV-1 / CCTV-1 综合 / CCTV1），不归一会拆成多个条目，
+// 每条只剩一两条线路，播放器里切不到其他线路。
+const CCTV_DESCRIPTOR_RE = /^(综合|财经|综艺|中文国际|体育赛事|体育|电影|国防军事|军事|电视剧|纪录|科教|戏曲|社会与法|新闻|少儿|音乐|农业农村|农业|奥林匹克)(频道)?$/;
+
+/** 频道名归一为统一展示名：同频道的不同写法合并为一个条目。 */
+export function canonicalChannelName(name: string): string {
+  const cleaned = name
     .replace(/\(.*?\)|（.*?）|\[.*?\]/g, '')
-    .replace(/高清|超清|标清|HD|4K|1080P|720P/gi, '')
+    .replace(/\s+/g, '')
+    .trim();
+  // CCTV-4K / CCTV 4K 是独立频道，不能被画质词剥掉
+  if (/^CCTV[-_]?4K(真4K)?$/i.test(cleaned)) return 'CCTV-4K';
+  if (/^CCTV[-_]?8K$/i.test(cleaned)) return 'CCTV-8K';
+  const cctv = cleaned.match(/^CCTV[-_]?(\d+)(\+)?(.*)$/i);
+  if (cctv) {
+    const [, num, plus, restRaw] = cctv;
+    const rest = restRaw.replace(/高清|超清|标清|HD|1080P|720P/gi, '');
+    if (!rest || CCTV_DESCRIPTOR_RE.test(rest)) {
+      return `CCTV-${parseInt(num, 10)}${plus || ''}`;
+    }
+    // CCTV4美洲 / CCTV4欧洲等是独立频道，保留后缀
+    return `CCTV-${parseInt(num, 10)}${plus || ''}${rest}`;
+  }
+  // 卫视/地方台：只剥画质词与分隔符，保留频道名本身
+  return cleaned
+    .replace(/高清|超清|标清|HD|1080P|720P/gi, '')
+    .replace(/[-_]+/g, '-');
+}
+
+function normalizeChannelName(name: string): string {
+  return canonicalChannelName(name)
+    .replace(/[-_]/g, '')
     .toUpperCase();
 }
 
@@ -163,7 +190,8 @@ async function rebuildLiveM3u(
   sourcesOk: number,
 ): Promise<CuratedLiveMeta> {
   // CF 出口对国内 IPTV 主机常被限速/拦截，验证失败只降到频道末尾，不直接剔除
-  const usable = candidates;
+  // 旧候选池里的频道名变体在这里一并归一，部署后不用等下轮刷新就合并
+  const usable = candidates.map((c) => ({ ...c, name: canonicalChannelName(c.name) }));
   const sorted = [...usable].sort((a, b) => {
     const rankDiff = groupRank(a.group, a.name) - groupRank(b.group, b.name);
     if (rankDiff !== 0) return rankDiff;
@@ -181,7 +209,19 @@ async function rebuildLiveM3u(
     if (sa !== sb) return sa - sb;
     return lineRank(a.url) - lineRank(b.url);
   });
-  const capped = sorted.slice(0, 2000);
+  // 归一后同频道线路合并，每频道最多 5 条（已按验证/国内优先排好序，取前 5）
+  const perChannel = new Map<string, number>();
+  const seenUrls = new Set<string>();
+  const merged = sorted.filter((ch) => {
+    if (seenUrls.has(ch.url)) return false;
+    const key = normalizeChannelName(ch.name);
+    const count = perChannel.get(key) || 0;
+    if (count >= 5) return false;
+    seenUrls.add(ch.url);
+    perChannel.set(key, count + 1);
+    return true;
+  });
+  const capped = merged.slice(0, 2000);
   const m3u = ['#EXTM3U x-tvg-url="https://raw.githubusercontent.com/CCSH/IPTV/refs/heads/main/e.xml.gz"'];
   for (const ch of capped) {
     const group = ch.group || (groupRank('', ch.name) === 0 ? '央视频道' : groupRank('', ch.name) === 1 ? '卫视频道' : '地方频道');
@@ -341,7 +381,8 @@ export async function refreshCuratedLive(storage: Storage): Promise<CuratedLiveM
   // 同频道最多保留 5 条线路（不同 URL），国内线路优先保留
   all.sort((a, b) => lineRank(a.url) - lineRank(b.url));
   const byName = new Map<string, Channel[]>();
-  for (const ch of all) {
+  for (const raw of all) {
+    const ch = { ...raw, name: canonicalChannelName(raw.name) };
     const key = normalizeChannelName(ch.name);
     if (!key) continue;
     const list = byName.get(key) || [];

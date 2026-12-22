@@ -333,9 +333,25 @@ echo "your-api-key" | npx wrangler secret put CLOUD_ME_API_KEY
 MIT
 
 
-## 致谢
+## 来源与改动说明
 
-本项目基于 [riowang88/tvbox-source-aggregator](https://github.com/riowang88/tvbox-source-aggregator) 独立演进，感谢原作者的聚合框架。
+本项目是在 [riowang88/tvbox-source-aggregator](https://github.com/riowang88/tvbox-source-aggregator) 基础上修改的版本，感谢原作者的聚合框架。原项目的多源聚合、站点去重、Spider JAR 分配、管理后台等基础能力来自上游；以下为本版本新增/改动的部分：
+
+**新增功能**
+- 稳定版筛选：母链接作候选池，默认输出约 50 个经探测验证、带分类、只看正常影视的站点（剔除网盘/短剧/体育/BT 等），限制单母链接/单主机/JAR 占比防单点；全量版保留全部子站点
+- 探测轮换与健康账本：轮换探测候选站、连续失败自动剔除、质量骤降自动回滚上一版
+- 电视台直播聚合：12 个直播源合并为 `/live-tv.m3u`，只含央视/卫视/港澳台/地方台，带 EPG 与台标，频道名归一、国内线路优先
+- 搜索优化：可搜索站默认只开直连采集站（后台开关可调），解决国内直连搜不出结果
+- cloud.me 测速（可选）：替换原 zbape 测速，Worker 内定时分批调用，按直连 > DRPY > CSP 分层排序
+- 默认自带源：首次部署自动写入几个社区源，开箱即用（仅推荐，非付费宣传）
+- 管理后台登录 cookie（30 天免重复输密码）
+- Vercel 部署支持（Upstash Redis 存储）；Cloudflare 一键部署按钮
+
+**改动/修复**
+- https JAR 保留原始地址不再全走本站代理；本地地址（127.0.0.1）引用清理
+- KV 写入优化（相同内容不重复写、降低轮换频率），避免免费额度超限
+- Docker 镜像改推 GHCR；仓库清理上游个人域名/配置等隐私信息
+- 状态页增加稳定版进度与直播信息展示
 
 
 ## 常见问题

@@ -42,6 +42,7 @@ export default {
   async fetch(request: Request, env: CfEnv, ctx: ExecutionContext): Promise<Response> {
     const storage = new KVStorage(env.KV);
     const config = buildConfig(env);
+    if (!config.workerBaseUrl) config.workerBaseUrl = new URL(request.url).origin;
 
     const app = createApp({
       storage,

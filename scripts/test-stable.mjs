@@ -137,7 +137,7 @@ for (const s of stable.sites) {
   assert.equal(s.quickSearch, s.searchable);
 }
 const drpySelected = stable.sites.filter((s) => s.key.startsWith('drpy_'));
-assert.ok(drpySelected.some((s) => s.searchable === 1), 'DRPY 站 searchable 应恢复原始信号');
+assert.ok(drpySelected.every((s) => s.searchable === 0), '默认搜索只开直连站，DRPY 不参与聚合搜索');
 assert.ok(stable.sites.filter((s) => s.searchable === 1).length <= 15,
   '稳定版可搜索站点应上限 15');
 

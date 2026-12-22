@@ -522,6 +522,15 @@ ${sharedStyles}
     </div>
 
     <div class="section">
+      <div class="section-title">稳定版搜索</div>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="checkbox" id="searchDirectOnlyCheck" onchange="saveSearchDirectOnly()" checked>
+        <span>搜索只开直连站（推荐，国内直连可出结果）</span>
+      </label>
+      <div style="margin-top:6px;font-size:0.8rem;color:var(--text-secondary)">开：可搜索上限 15 个直连采集站，DRPY 不参与聚合搜索。关：上限 30 个，DRPY 也参与（ext 在境外主机时国内直连可能搜不出、需开节点）。保存后下一次聚合生效，可点 Refresh 立即刷新。<span id="searchDirectOnlyStatus" style="font-family:var(--mono);font-size:0.75rem"></span></div>
+    </div>
+
+    <div class="section">
       <div class="section-title" data-i18n="nameTransform">Name Transform</div>
       <div class="nt-grid">
         <div>
@@ -820,6 +829,7 @@ async function loadAll() {
   loadSpeedTest();
   loadEdgeProxies();
   loadSearchQuota();
+  loadSearchDirectOnly();
   loadCloudCredentials();
   loadChannelProbe();
   loadDedupConfig();
@@ -1874,6 +1884,24 @@ async function revokeHighRisk(siteKey) {
   } catch (e) {
     toast('Error: ' + e.message, 'error');
   }
+}
+
+// ─── 稳定版搜索开关 ──────────────────────────────────────
+async function loadSearchDirectOnly() {
+  try {
+    const res = await auth.authFetch('/admin/stable-profile');
+    const d = await res.json();
+    $('searchDirectOnlyCheck').checked = d.profile?.searchDirectOnly !== false;
+  } catch {}
+}
+async function saveSearchDirectOnly() {
+  try {
+    const res = await auth.authFetch('/admin/stable-profile', {
+      method: 'PUT', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ searchDirectOnly: $('searchDirectOnlyCheck').checked })
+    });
+    if (res.ok) { $('searchDirectOnlyStatus').textContent = ' ✓ 已保存'; setTimeout(() => $('searchDirectOnlyStatus').textContent = '', 3000); }
+  } catch {}
 }
 
 // ─── 去重配置 ──────────────────────────────────────────────

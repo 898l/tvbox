@@ -4,6 +4,10 @@
 
 支持三种部署方式：**Cloudflare Worker**（免费）、**Docker**（一行命令）、**本地运行**（一键脚本）。
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/898l/tvbox)
+
+点上面按钮即可跳转 Cloudflare 网页部署（需先登录 CF，按提示授权 GitHub、创建 KV 绑定即可，不用装 Node.js、不用敲命令）。
+
 ## 功能
 
 - **多源聚合** — 添加多个 TVBox 配置 JSON 地址，自动合并为一个
@@ -110,56 +114,35 @@ nohup node scripts/start.js > tvbox.log 2>&1 &
 
 ## 部署方式三：Cloudflare Worker
 
-免费，不需要自己的服务器。适合有 Cloudflare 账号的用户。
+免费，不需要自己的服务器。两种方式任选：**网页部署**（推荐，不用敲命令）或本地命令行部署。
 
-### 1. 准备环境
+### 方式 A：网页部署（不用装 Node.js）
 
-- [Cloudflare 账号](https://dash.cloudflare.com/sign-up)（免费）
-- Node.js 18+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/898l/tvbox)
 
-### 2. 克隆仓库
+1. 点按钮，登录 Cloudflare，按提示授权 GitHub（会自动 fork 本仓库到你的账号）
+2. 确认项目名后点部署，KV 存储会自动创建并绑定
+3. 部署完成后进 Worker → 设置 → 变量和机密，添加机密 `ADMIN_TOKEN` = 你想的管理后台密码，保存后重新部署一次
+4. 打开分配的 `*.workers.dev` 地址 + `/admin` 登录即可
+
+也可以手动走 Git 集成：先 fork 本仓库 → CF 后台「Workers 和 Pages」→ 创建 → 导入 Git 仓库 → 选择你 fork 的仓库 → 部署。之后你 fork 的仓库每次更新，CF 会自动重新部署。
+
+> workers.dev 域名在部分网络下不可直连，**基本都需要一个自己的域名**：没有域名可先去 [DigitalPlat](https://dashboard.digitalplat.org/signup?ref=ehx1NIePKn)（邀请链接）注册免费域名并托管到 Cloudflare，再在 Worker → 设置 → 域和路由里添加自定义域名。
+
+### 方式 B：本地命令行部署
+
+适合想用 wrangler 管理的用户，需要本地装 Node.js 18+：
 
 ```bash
 git clone https://github.com/898l/tvbox.git
 cd tvbox
 npm install
-```
-
-### 3. 登录 Cloudflare
-
-```bash
 npx wrangler login
-```
-
-### 4. 创建 KV 存储
-
-```bash
-npx wrangler kv namespace create KV
-npx wrangler kv namespace create KV --preview
-```
-
-将输出的 `id` 和 `preview_id` 填入 `wrangler.toml`。
-
-### 5. 设置密码
-
-```bash
 echo "your-admin-password" | npx wrangler secret put ADMIN_TOKEN
-```
-
-### 6. 部署
-
-```bash
 npm run deploy
 ```
 
-### 7. 自定义域名（推荐）
-
-Workers 默认的 `*.workers.dev` 域名在部分网络环境下不可直接访问，**基本都需要一个自己的域名**。没有域名的话可以先去 [DigitalPlat](https://dashboard.digitalplat.org/signup?ref=ehx1NIePKn)（邀请链接）注册一个免费域名，再托管到 Cloudflare。
-
-如果你有托管在 Cloudflare 的域名：
-
-1. 在 Cloudflare DNS 添加记录：`AAAA tvbox 100::` （已代理）
-2. 取消 `wrangler.toml` 中 `routes` 的注释，填入你的域名和 Zone ID
+KV 不用手动创建，`wrangler.toml` 里只声明了绑定，部署时自动创建。自定义域名在 CF 后台 Worker → 设置 → 域和路由里添加，或取消 `wrangler.toml` 中 routes 注释填自己的域名。
 
 ---
 

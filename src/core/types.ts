@@ -294,6 +294,7 @@ export interface StableProfileConfig {
   perApiHostCap: number;   // 单个 api 主机在稳定版中的站点上限
   perJarCap: number;       // 单个 JAR（按 md5/url）在稳定版中的站点上限
   probeEnabled: boolean;   // 聚合时是否对候选站点/解析/直播做限量探测
+  searchDirectOnly: boolean; // 搜索只开直连站（关则 DRPY 也参与聚合搜索，上限 30）
 }
 
 export type StableSiteCategory = 'direct' | 'drpy' | 'csp' | 'other';

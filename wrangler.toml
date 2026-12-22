@@ -2,10 +2,7 @@ name = "tvbox"
 main = "src/cf-entry.ts"
 compatibility_date = "2024-12-30"
 compatibility_flags = ["nodejs_compat"]
-workers_dev = false  # 只用自定义域名，不开 workers.dev
-routes = [
-  { pattern = "tvbox.example.com", custom_domain = true }
-]
+workers_dev = true  # 先用 workers.dev 跑通；绑自定义域名后可在 CF 后台关闭
 
 # 自定义域名（可选，推荐配置）
 # 取消注释并替换为你自己的域名和 Zone ID
@@ -18,14 +15,13 @@ crons = ["0 * * * *", "*/10 * * * *"]  # 每小时聚合（实际间隔由 Admin
 
 [[kv_namespaces]]
 binding = "KV"
-id = "your-kv-namespace-id"
-preview_id = "your-kv-namespace-id"
+# 不填 id：wrangler / CF 网页部署时会自动创建并绑定 KV
 
 [vars]
 SPEED_TIMEOUT_MS = "5000"   # 源地址延迟阈值（毫秒）
 SITE_TIMEOUT_MS = "3000"    # 站点 API 延迟阈值（毫秒）
 FETCH_TIMEOUT_MS = "5000"   # 抓取配置 JSON 超时（毫秒）
-WORKER_BASE_URL = "https://tvbox.example.com"  # 改成你自己的域名：JAR/图片代理走自己 Worker
+# WORKER_BASE_URL 不填则自动用访问域名；绑自定义域名后可填 https://你的域名
 STABLE_ENABLED = "true"       # 稳定版（约 50 站）作为默认输出，全量版走 /full
 STABLE_MAX_SITES = "50"       # 稳定版站点上限
 STABLE_PROBE_BUDGET = "40"    # 单次聚合探测子请求预算（CF 免费版 50 上限内）

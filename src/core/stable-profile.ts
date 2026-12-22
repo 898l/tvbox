@@ -30,6 +30,7 @@ export const DEFAULT_STABLE_PROFILE: StableProfileConfig = {
   perApiHostCap: 4,
   perJarCap: 8,
   probeEnabled: true,
+  searchDirectOnly: true,
 };
 
 export interface StableSiteMeta {
@@ -89,6 +90,7 @@ export function sanitizeStableProfile(raw: unknown): StableProfileConfig {
     perApiHostCap: clampInt(o.perApiHostCap, 1, 500, d.perApiHostCap),
     perJarCap: clampInt(o.perJarCap, 1, 500, d.perJarCap),
     probeEnabled: o.probeEnabled !== false,
+    searchDirectOnly: o.searchDirectOnly !== false,
   };
 }
 
@@ -609,14 +611,14 @@ export function buildStableConfig(
   // 可搜索站点上限 15：TVBox 聚合搜索直连各站接口，国内直连常被
   // raw.githubusercontent 等境外主机拖死（不开节点不出结果），
   // 故只给直连站与 ext 在国内可达主机的 DRPY 站开搜索。
-  let searchableBudget = 15;
+  let searchableBudget = profile.searchDirectOnly ? 15 : 30;
   const searchBlockedHost = /raw\.githubusercontent\.com|github\.com|gitlab\.com/i;
   const stableSites: TVBoxSite[] = selected.map((s) => {
     const meta = opts.siteMeta?.get(s.site.key);
     let searchable = meta?.searchable ?? s.site.searchable ?? 0;
     if (searchable === 1) {
       const extText = typeof s.site.ext === 'string' ? s.site.ext : '';
-      const blocked = searchBlockedHost.test(s.site.api || '') || searchBlockedHost.test(extText);
+      const blocked = profile.searchDirectOnly && (searchBlockedHost.test(s.site.api || '') || searchBlockedHost.test(extText));
       if (!blocked && searchableBudget > 0) searchableBudget--;
       else searchable = 0;
     }

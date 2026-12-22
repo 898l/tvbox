@@ -8,6 +8,8 @@
 
 点上面按钮即可跳转 Cloudflare 网页部署（需先登录 CF，按提示授权 GitHub、创建 KV 绑定即可，不用装 Node.js、不用敲命令）。
 
+也可以部署到 Vercel：[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/898l/tvbox&env=ADMIN_TOKEN)
+
 ## 功能
 
 - **多源聚合** — 添加多个 TVBox 配置 JSON 地址，自动合并为一个
@@ -143,6 +145,16 @@ npm run deploy
 ```
 
 KV 不用手动创建，`wrangler.toml` 里只声明了绑定，部署时自动创建。自定义域名在 CF 后台 Worker → 设置 → 域和路由里添加，或取消 `wrangler.toml` 中 routes 注释填自己的域名。
+
+## 部署方式四：Vercel
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/898l/tvbox&env=ADMIN_TOKEN)
+
+1. 点按钮，登录 Vercel，按提示 fork/导入仓库，填 `ADMIN_TOKEN`（管理后台密码）
+2. 部署后在项目 Storage 页添加 **Upstash Redis**（免费档即可），它会自动注入 `KV_REST_API_URL` / `KV_REST_API_TOKEN`，然后重新部署一次
+3. 打开分配的域名 + `/admin` 登录，点 Refresh 首次聚合
+
+注意：Vercel Hobby 免费档定时任务每天只跑一次（聚合+直播刷新），其余时间靠手动 Refresh；想要每小时自动更新请用 Cloudflare Worker 或 Docker。`*.vercel.app` 域名国内直连也可能不通，同样建议绑自己的域名。
 
 ---
 

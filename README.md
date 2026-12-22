@@ -148,13 +148,55 @@ KV 不用手动创建，`wrangler.toml` 里只声明了绑定，部署时自动�
 
 ## 部署方式四：Vercel
 
+免费，不用自己的服务器，全程网页操作，不用装 Node.js、不用敲命令。
+
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/898l/tvbox&env=ADMIN_TOKEN)
 
-1. 点按钮，登录 Vercel，按提示 fork/导入仓库，填 `ADMIN_TOKEN`（管理后台密码）
-2. 部署后在项目 Storage 页添加 **Upstash Redis**（免费档即可），它会自动注入 `KV_REST_API_URL` / `KV_REST_API_TOKEN`，然后重新部署一次
-3. 打开分配的域名 + `/admin` 登录，点 Refresh 首次聚合
+### 第 1 步：导入仓库
 
-注意：Vercel Hobby 免费档定时任务每天只跑一次（聚合+直播刷新），其余时间靠手动 Refresh；想要每小时自动更新请用 Cloudflare Worker 或 Docker。`*.vercel.app` 域名国内直连也可能不通，同样建议绑自己的域名。
+1. 点上面的 **Deploy with Vercel** 按钮
+2. 登录 Vercel（没有账号可用 GitHub 账号直接登录）
+3. 按提示授权 GitHub，它会把本仓库 fork 到你的 GitHub 账号下
+4. 页面会让你填环境变量 `ADMIN_TOKEN`：这是管理后台 `/admin` 的登录密码，自己设一个并记住
+5. 点 **Deploy**，等构建完成（约 1 分钟）。这时先别打开网站，还差数据库
+
+### 第 2 步：添加数据库（Upstash Redis，免费）
+
+Vercel 本身没有持久存储，聚合结果要存 Redis：
+
+1. 回到 Vercel 项目页，点顶部 **Storage** 页签
+2. 点 **Create Database**，选 **Upstash Redis**（Marketplace 里）
+3. 套餐选免费档（Free），区域随便选一个离你近的，点创建
+4. 创建时选择 **Connect to Project** 连接到刚才的项目，它会自动注入 `KV_REST_API_URL` 和 `KV_REST_API_TOKEN` 两个环境变量，不用手动填
+
+### 第 3 步：重新部署
+
+1. 点顶部 **Deployments** 页签
+2. 最新一条部署右侧 `···` 菜单 → **Redeploy**（让新注入的环境变量生效）
+
+### 第 4 步：首次聚合
+
+1. 打开分配的域名（形如 `xxx.vercel.app`），访问 `/admin`
+2. 用第 1 步设的 `ADMIN_TOKEN` 登录
+3. 点 **Refresh** 触发首次聚合（自带默认源，聚合完即可用）
+4. TVBox 里填你的域名地址即可；稳定版在根路径，全量版在 `/full`，直播在 `/live-tv.m3u`
+
+### 可选配置
+
+在项目 **Settings → Environment Variables** 里添加，改完要重新部署：
+
+| 变量 | 说明 |
+|------|------|
+| `ADMIN_TOKEN` | 管理后台密码（必填） |
+| `CLOUD_ME_API_KEY` | 可选，cloud.me 测速 Key |
+| `STABLE_MAX_SITES` | 稳定版站点上限，默认 50 |
+| `CRON_SECRET` | 可选，定时任务接口的校验密钥 |
+
+### 注意事项
+
+- **定时任务每天一次**：Vercel Hobby 免费档 Cron 每天只跑一次（聚合 + 直播刷新），其余时间靠后台手动 Refresh；想要每小时自动更新请用 Cloudflare Worker 或 Docker
+- **域名**：`*.vercel.app` 国内直连可能不通，建议在项目 **Settings → Domains** 绑自己的域名（没有域名可看上面 CF 章节的免费域名说明）
+- **更新版本**：你 fork 的仓库同步上游更新后，Vercel 会自动重新部署
 
 ---
 

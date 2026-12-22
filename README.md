@@ -2,7 +2,7 @@
 
 将多个 TVBox 配置源合并成一个稳定的聚合地址。默认输出约 50 个经探测验证、带分类、分散来源的正常影视站点；全量版保留全部子站点。直播只保留各电视台频道（无直播平台），带 EPG 节目单与台标。
 
-支持三种部署方式：**Cloudflare Worker**（免费）、**Docker**（一行命令）、**本地运行**（一键脚本）。
+支持四种部署方式：**Cloudflare Worker**（免费）、**Vercel**（免费）、**Docker**（一行命令）、**本地运行**（一键脚本）。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/898l/tvbox)
 
@@ -195,7 +195,7 @@ Vercel 本身没有持久存储，聚合结果要存 Redis：
 ### 注意事项
 
 - **定时任务每天一次**：Vercel Hobby 免费档 Cron 每天只跑一次（聚合 + 直播刷新），其余时间靠后台手动 Refresh；想要每小时自动更新请用 Cloudflare Worker 或 Docker
-- **域名**：`*.vercel.app` 国内直连可能不通，建议在项目 **Settings → Domains** 绑自己的域名（没有域名可看上面 CF 章节的免费域名说明）
+- **域名**：`*.vercel.app` 国内直连可能不通，建议在项目 **Settings → Domains** 绑自己的域名。没有域名的话可以先去 [DigitalPlat](https://dashboard.digitalplat.org/signup?ref=ehx1NIePKn)（邀请链接）注册一个免费域名，再在 Vercel 里添加并按提示改 DNS 记录
 - **更新版本**：你 fork 的仓库同步上游更新后，Vercel 会自动重新部署
 
 ---

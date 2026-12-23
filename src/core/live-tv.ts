@@ -51,7 +51,12 @@ function parseLiveList(text: string): Channel[] {
       pendingName = comma >= 0 ? line.slice(comma + 1).trim() : '';
       continue;
     }
-    if (line.startsWith('#')) continue;
+    if (line.startsWith('#')) {
+      // 注释掉的 URL（#https://...）要清掉待配对的频道名，
+      // 否则下一条真实 URL 会错配到这个频道名上（线路张冠李戴）
+      if (/^#\s*https?:\/\//i.test(line)) { pendingName = ''; pendingGroup = ''; }
+      continue;
+    }
     if (/^https?:\/\//i.test(line)) {
       if (pendingName) {
         channels.push({ name: pendingName, group: pendingGroup, url: line });
@@ -76,6 +81,8 @@ function parseLiveList(text: string): Channel[] {
 }
 
 function isTvChannel(ch: Channel): boolean {
+  // 个别源把港台线路错标成 CCTV（如 rthk33 标 CCTV1），直接剔除
+  if (/^CCTV/i.test(ch.name) && /rthk|tvb/i.test(ch.url)) return false;
   if (!ch.name || /^\d{8}\s/.test(ch.name)) return false;
   if (PLATFORM_RE.test(`${ch.name} ${ch.group} ${ch.url}`)) return false;
   if (ch.group && NON_TV_GROUP_RE.test(ch.group) && !TV_GROUP_RE.test(ch.group)) return false;
@@ -165,15 +172,18 @@ async function loadLiveCandidates(storage: Storage): Promise<Channel[]> {
 
 /** 线路优先级：国内域名（移动 OTT/教育网/.cn）> IPv6 > https 域名 > 境外 IP */
 function lineRank(url: string): number {
+  // 实测教训：.cn/chinamobile 的 OTT 线路多为运营商省内限制，外省/跨网连不上；
+  // 不是只有 .cn 能连，也不是 .cn 都能连。按可达性经验排序：
+  // https 域名 > http 域名 > 裸 IP（多为已验证的境外线路）> IPv6 > 运营商 OTT
   try {
     const u = new URL(url);
     const host = u.hostname;
-    if (/chinamobile\.com$|\.edu\.cn$|\.cn$/.test(host)) return 0;
-    if (host.includes(':')) return 1; // IPv6
-    if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return 3; // 裸 IP 多为境外线路
-    return u.protocol === 'https:' ? 2 : 2;
+    if (/chinamobile\.com$|\.edu\.cn$/.test(host)) return 4;
+    if (host.includes(':')) return 3; // IPv6，需宽带开 IPv6
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return 2;
+    return u.protocol === 'https:' ? 0 : 1;
   } catch {
-    return 4;
+    return 5;
   }
 }
 
@@ -209,16 +219,22 @@ async function rebuildLiveM3u(
     if (sa !== sb) return sa - sb;
     return lineRank(a.url) - lineRank(b.url);
   });
-  // 归一后同频道线路合并，每频道最多 5 条（已按验证/国内优先排好序，取前 5）
+  // 归一后同频道线路合并，每频道最多 8 条、单主机最多 2 条，保证线路类型多样
   const perChannel = new Map<string, number>();
+  const perHost = new Map<string, number>();
   const seenUrls = new Set<string>();
   const merged = sorted.filter((ch) => {
     if (seenUrls.has(ch.url)) return false;
     const key = normalizeChannelName(ch.name);
     const count = perChannel.get(key) || 0;
-    if (count >= 5) return false;
+    if (count >= 8) return false;
+    let host = '';
+    try { host = new URL(ch.url).hostname; } catch { /* ignore */ }
+    const hostKey = `${key}|${host}`;
+    if ((perHost.get(hostKey) || 0) >= 2) return false;
     seenUrls.add(ch.url);
     perChannel.set(key, count + 1);
+    perHost.set(hostKey, (perHost.get(hostKey) || 0) + 1);
     return true;
   });
   const capped = merged.slice(0, 2000);
@@ -386,7 +402,7 @@ export async function refreshCuratedLive(storage: Storage): Promise<CuratedLiveM
     const key = normalizeChannelName(ch.name);
     if (!key) continue;
     const list = byName.get(key) || [];
-    if (list.length < 5 && !list.some((c) => c.url === ch.url)) list.push(ch);
+    if (list.length < 8 && !list.some((c) => c.url === ch.url)) list.push(ch);
     byName.set(key, list);
   }
   const entries = [...byName.values()].flat()

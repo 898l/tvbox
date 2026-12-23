@@ -96,7 +96,10 @@ export async function runStableProbeJob(
     budget: config.stableProbeBudget ?? 40,
   });
 
-  // 更新历史健康记录：连续失败 >=2 次的站点后续直接剔除
+  // 更新历史健康记录：连续失败 >=2 次的站点后续直接剔除。
+  // 本轮成功率过低时失败多半是基础设施问题，不计入连续失败。
+  const probeOkCount = [...probe.siteHealth.values()].filter((h) => h.status === 'ok').length;
+  const probeSystematic = probe.siteHealth.size >= 10 && probeOkCount / probe.siteHealth.size < 0.2;
   const history = await loadHealthHistory(storage);
   const now = new Date().toISOString();
   for (const [key, entry] of probe.siteHealth) {
@@ -104,7 +107,7 @@ export async function runStableProbeJob(
     if (entry.status === 'ok') {
       h.ok++; h.streakFail = 0; h.lastOkAt = now; h.lastSpeedMs = entry.speedMs;
       if (entry.categories && entry.categories.length > 0) h.categories = entry.categories;
-    } else {
+    } else if (!probeSystematic) {
       h.fail++; h.streakFail++; h.lastFailAt = now;
     }
     history.set(key, h);

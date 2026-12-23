@@ -580,7 +580,12 @@ export function buildStableConfig(
   ): Map<string, HealthEntry> | undefined => {
     if (!map || map.size < minSample) return map;
     const ok = [...map.values()].filter((h) => h.status === 'ok').length;
-    if (ok === 0) { probeIgnored = true; return new Map(); }
+    // 成功率过低（<20%）多半是 CF 出口/配额问题而非站点问题：
+    // 只保留成功结果，失败不作剔除依据，否则某些轮次只剩个位数站点。
+    if (ok / map.size < 0.2) {
+      probeIgnored = true;
+      return new Map([...map].filter(([, h]) => h.status === 'ok'));
+    }
     return map;
   };
   opts = {

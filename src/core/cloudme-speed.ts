@@ -14,7 +14,7 @@ import {
 } from './config';
 import { loadHealthHistory, publishStable } from './stable-job';
 import { buildStableConfig, loadStableProfile } from './stable-profile';
-import { buildLiveOverride } from './live-tv';
+import { buildLiveOverride, applyLiveSpeeds, liveSpeedTargets } from './live-tv';
 
 const API_BASE = 'https://www.cloud.me/api/v1';
 
@@ -77,7 +77,13 @@ export async function startCloudmeSpeed(
     keys.push(site.key);
     urlToKeys.set(url, keys);
   }
-  const allTargets = [...urlToKeys.keys()].slice(0, 60);
+  // 直播线路也测速（央视/卫视优先），key 以 live: 前缀区分
+  for (const url of await liveSpeedTargets(storage)) {
+    const keys = urlToKeys.get(url) || [];
+    keys.push(`live:${url}`);
+    urlToKeys.set(url, keys);
+  }
+  const allTargets = [...urlToKeys.keys()].slice(0, 160);
   const targets = allTargets.slice(0, 20);
   if (targets.length === 0) return { started: false, reason: 'no_targets' };
 
@@ -168,15 +174,24 @@ export async function collectCloudmeSpeed(
 
   const history = await loadHealthHistory(storage);
   let updated = 0;
+  const liveSpeeds: Record<string, number> = {};
   for (const [key, samples] of byTarget) {
     samples.sort((a, b) => a - b);
     const median = samples[Math.floor(samples.length / 2)];
     for (const siteKey of pending.urlToKeys[key] || []) {
+      if (siteKey.startsWith('live:')) {
+        liveSpeeds[siteKey.slice(5)] = median;
+        continue;
+      }
       const h = history.get(siteKey) || { ok: 0, fail: 0, streakFail: 0 };
       h.lastSpeedMs = Math.round(median);
       history.set(siteKey, h);
       updated++;
     }
+  }
+  if (Object.keys(liveSpeeds).length > 0) {
+    const liveUpdated = await applyLiveSpeeds(storage, liveSpeeds);
+    console.log(`[cloudme] Live speeds updated for ${liveUpdated} lines`);
   }
   await storage.put(KV_STABLE_HEALTH_HISTORY, JSON.stringify(Object.fromEntries(history)));
   await storage.put(KV_CLOUDME_PENDING, '');

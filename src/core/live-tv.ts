@@ -453,3 +453,43 @@ export async function buildLiveOverride(
     { name: 'iptv-org中国', type: 0, url: 'https://iptv-org.github.io/iptv/countries/cn.m3u' },
   ];
 }
+
+/** cloud.me 北京节点测速回写：更新线路速度并按速度重排每频道线路。 */
+export async function applyLiveSpeeds(
+  storage: Storage,
+  speeds: Record<string, number>,
+): Promise<number> {
+  const candidates = await loadLiveCandidates(storage);
+  if (candidates.length === 0) return 0;
+  const health = await loadLiveHealth(storage);
+  const now = new Date().toISOString();
+  let updated = 0;
+  for (const [url, ms] of Object.entries(speeds)) {
+    if (!Number.isFinite(ms) || ms <= 0) continue;
+    health.set(url, { ok: true, speedMs: Math.round(ms), checkedAt: now, streakFail: 0 });
+    updated++;
+  }
+  if (updated === 0) return 0;
+  await storage.put(KV_CURATED_LIVE_HEALTH, JSON.stringify(Object.fromEntries(health)));
+  const meta = await loadCuratedLiveMeta(storage);
+  await rebuildLiveM3u(storage, candidates, health, meta?.sourcesOk || 0);
+  return updated;
+}
+
+/** 待测速的直播线路：央视/卫视优先，最多 100 条。 */
+export async function liveSpeedTargets(storage: Storage): Promise<string[]> {
+  const candidates = await loadLiveCandidates(storage);
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  const sorted = [...candidates].sort((a, b) =>
+    groupRank(a.group, a.name) - groupRank(b.group, b.name) ||
+    cctvNumOf(a.name) - cctvNumOf(b.name));
+  for (const ch of sorted) {
+    if (groupRank(ch.group, ch.name) > 1) continue;
+    if (!/^https?:\/\//i.test(ch.url) || seen.has(ch.url)) continue;
+    seen.add(ch.url);
+    urls.push(ch.url);
+    if (urls.length >= 100) break;
+  }
+  return urls;
+}

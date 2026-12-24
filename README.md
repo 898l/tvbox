@@ -272,9 +272,9 @@ echo "your-api-key" | npx wrangler secret put CLOUD_ME_API_KEY
 
 开启后：
 - Docker/本地：每次聚合用 cloud.me 国内节点（3 个）批量测速，过滤不可达站点并在站名后标注延迟；
-- Cloudflare：Worker 每 12 小时用 cloud.me 国内节点测速稳定版站点，按速度重排（直连 > DRPY > CSP，层内快者在前）。
+- Cloudflare：Worker 每 12 小时用 cloud.me 国内节点测速稳定版站点和直播线路（央视/卫视优先），按速度重排（站点直连 > DRPY > CSP 分层、层内快者在前；直播每频道快者在前）。
 
-未配置 Key 时自动回退到本地 HTTP 直连测速，不影响使用。
+未配置 Key 时不影响使用：站点回退到本地 HTTP 直连测速 + 直连 > DRPY > CSP 分层排序；直播线路按 https 域名 > http 域名 > 裸 IP > IPv6 > 运营商 OTT 的可达性顺序排（运营商 OTT 多为省内限制，外省常连不上，故排最后），每频道最多 8 条、单主机最多 2 条保证多样。
 
 ---
 

@@ -8,11 +8,10 @@ import {
   KV_MERGED_CONFIG,
   KV_MERGED_CONFIG_STABLE,
   KV_STABLE_HEALTH_HISTORY,
-  KV_STABLE_SITE_META,
   KV_CLOUDME_PENDING,
   KV_CLOUDME_LAST_RUN,
 } from './config';
-import { loadHealthHistory, publishStable } from './stable-job';
+import { loadHealthHistory, loadStableSiteMeta, publishStable } from './stable-job';
 import { buildStableConfig, loadStableProfile } from './stable-profile';
 import { buildLiveOverride, applyLiveSpeeds, liveSpeedTargets } from './live-tv';
 
@@ -233,17 +232,15 @@ export async function collectCloudmeSpeed(
       enabled: config.stableEnabled,
       maxSites: config.stableMaxSites,
     });
-    const metaRaw = await storage.get(KV_STABLE_SITE_META);
-    let siteMeta = new Map<string, { sourceName?: string; sourceUrl?: string }>();
-    if (metaRaw) {
-      try {
-        siteMeta = new Map(Object.entries(JSON.parse(metaRaw)));
-      } catch { /* ignore */ }
-    }
+    // stable_site_meta 存的是 { siteMeta: [key, meta][], pinnedKeys }，
+    // 必须用 loadStableSiteMeta 解析：直接 Object.entries 会把所有站点
+    // 都当成同一未知母链接，perSourceCap 把选站卡死在 7 个。
+    const { siteMeta, pinnedKeys } = await loadStableSiteMeta(storage);
     const { config: stableConfig, report } = buildStableConfig(full, profile, {
       healthHistory: history,
       liveOverride: await buildLiveOverride(storage, config.workerBaseUrl),
-      siteMeta,
+      siteMeta: new Map(siteMeta),
+      pinnedKeys,
     });
     await publishStable(storage, stableConfig, report);
   }

@@ -208,6 +208,35 @@ assert.equal(canonicalChannelName('湖南卫视HD'), '湖南卫视');
 assert.equal(canonicalChannelName('浙江卫视'), '浙江卫视');
 console.log('live-tv canonical name tests passed');
 
+// ── 回归：cloud.me 收集重建必须正确解析 stable_site_meta ──
+// 存的是 { siteMeta: [key, meta][], pinnedKeys }；解析错会让所有站点
+// 都成同一未知母链接，perSourceCap(6)×1.25 把选站卡死在 7 个。
+const jobOut = join(mkdtempSync(join(tmpdir(), 'tvbox-job-')), 'stable-job.mjs');
+buildSync({
+  entryPoints: ['src/core/stable-job.ts'],
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  outfile: jobOut,
+});
+const { saveStableSiteMeta, loadStableSiteMeta } = await import(pathToFileURL(jobOut).href);
+const metaStore = new Map();
+const metaStorage = {
+  get: async (k) => (metaStore.has(k) ? metaStore.get(k) : null),
+  put: async (k, v) => { metaStore.set(k, v); },
+};
+await saveStableSiteMeta(metaStorage, siteMeta, ['csp_79']);
+const loadedMeta = await loadStableSiteMeta(metaStorage);
+assert.equal(loadedMeta.siteMeta.length, siteMeta.size, 'siteMeta 应完整读回');
+assert.deepEqual(loadedMeta.pinnedKeys, ['csp_79']);
+const { report: rebuildReport } = buildStableConfig(full, DEFAULT_STABLE_PROFILE, {
+  siteMeta: new Map(loadedMeta.siteMeta),
+  pinnedKeys: loadedMeta.pinnedKeys,
+});
+assert.equal(rebuildReport.selectedSites, 50,
+  `测速收集重建不应只选出个位数站，实际 ${rebuildReport.selectedSites}`);
+console.log('stable site meta roundtrip tests passed');
+
 console.log('stable-profile tests passed:', {
   selected: report.selectedSites,
   byCategory: report.byCategory,

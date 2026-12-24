@@ -166,7 +166,7 @@ export async function saveStableSiteMeta(
   }));
 }
 
-async function loadStableSiteMeta(
+export async function loadStableSiteMeta(
   storage: Storage,
 ): Promise<{ siteMeta: [string, StableSiteMeta][]; pinnedKeys: string[] }> {
   const raw = await storage.get(KV_STABLE_SITE_META);

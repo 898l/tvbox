@@ -289,7 +289,7 @@ export interface StableProfileConfig {
   enabled: boolean;        // 是否生成稳定版并作为默认输出
   maxSites: number;        // 稳定版站点上限（默认 50）
   maxParses: number;       // 稳定版解析上限（默认 8）
-  maxLives: number;        // 稳定版直播列表上限（默认 5）
+  maxLives: number;        // 稳定版直播列表上限（默认 12）
   perSourceCap: number;    // 单个母链接在稳定版中的站点上限
   perApiHostCap: number;   // 单个 api 主机在稳定版中的站点上限
   perJarCap: number;       // 单个 JAR（按 md5/url）在稳定版中的站点上限

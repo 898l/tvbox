@@ -43,6 +43,11 @@ export default {
     const storage = new KVStorage(env.KV);
     const config = buildConfig(env);
     if (!config.workerBaseUrl) config.workerBaseUrl = new URL(request.url).origin;
+    // 记住自己的域名，定时任务没有 request 可推导，缺了直播覆盖会变成 0 个
+    ctx.waitUntil((async () => {
+      const saved = await storage.get('worker_base_url');
+      if (saved !== config.workerBaseUrl) await storage.put('worker_base_url', config.workerBaseUrl!);
+    })());
 
     const app = createApp({
       storage,
@@ -56,6 +61,9 @@ export default {
   async scheduled(_event: ScheduledEvent, env: CfEnv, ctx: ExecutionContext): Promise<void> {
     const storage = new KVStorage(env.KV);
     const config = buildConfig(env);
+    if (!config.workerBaseUrl) {
+      config.workerBaseUrl = (await storage.get('worker_base_url')) || undefined;
+    }
 
     // 优先级：到期聚合 > 到期直播刷新 > 待探测任务 > 探测轮换。
     // 轮换在稳定版未满时几乎每 10 分钟都有新候选，若排在前面会长期饿死聚合与直播刷新。

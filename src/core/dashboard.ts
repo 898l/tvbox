@@ -488,7 +488,7 @@ ${sharedStyles}
   </div>
 
   <div class="footer">
-    <span data-i18n="footer">TVBox Source Aggregator &middot; Cron 05:00 UTC Daily</span>
+    <span data-i18n="footer">TVBox Source Aggregator &middot; Scheduled aggregation &middot; Probe rotation</span>
   </div>
 </div>
 
@@ -509,7 +509,7 @@ const translations = {
     sqName:'Name', sqSource:'Source', sqReason:'Reason',
     sqPinned:'pinned', sqHttp:'http', sqMainJar:'main jar', sqIndepJar:'indep jar',
     warnDockerNoBaseUrl:'Docker environment detected without BASE_URL configured. JAR proxy addresses may be unreachable from TVBox clients.<br>Set <b>BASE_URL=http://HOST_IP:PORT</b> in docker-compose.yml',
-    footer:'TVBox Source Aggregator &middot; Hourly aggregation &middot; Probe rotation every 10 min',
+    footer:'TVBox Source Aggregator &middot; Scheduled aggregation &middot; Probe rotation',
     navAdmin:'Admin', navConfigEditor:'Config Editor',
   },
   zh: {
@@ -525,7 +525,7 @@ const translations = {
     sqName:'名称', sqSource:'来源', sqReason:'原因',
     sqPinned:'置顶', sqHttp:'HTTP', sqMainJar:'主 JAR', sqIndepJar:'独立 JAR',
     warnDockerNoBaseUrl:'检测到 Docker 环境但未配置 BASE_URL，JAR 代理地址可能不可达。<br>请在 docker-compose.yml 中设置 <b>BASE_URL=http://宿主机IP:端口</b>',
-    footer:'TVBox 源聚合器 &middot; 每小时聚合 &middot; 每10分钟探测轮换',
+    footer:'TVBox 源聚合器 &middot; 定时聚合 &middot; 探测轮换',
     navAdmin:'管理', navConfigEditor:'配置编辑',
   }
 };
